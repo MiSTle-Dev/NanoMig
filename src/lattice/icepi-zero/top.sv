@@ -19,6 +19,10 @@
 `define ENABLE_CACHE
 `define CHIPRAM_CACHE
 // `define DISABLE_IDE       // when using inferred ram, this exceeds the chip
+`ifndef DISABLE_IDE
+`define ENABLE_IDE
+`endif
+`define ENABLE_ROM_LOADER
 // `define HDMI_TEST_PATTERN  // display static test pattern on HDMI instead of amiga video
 // `define ENABLE_INT_ROM     // enable 2k internal test rom in nanomig.v
 // `define ENABLE_INT_RAM     // if internal rom is enabled, then this also enables 2k internal test ram in nanomig.v
@@ -512,7 +516,9 @@ sysctrl #(
 );
 
 // digital 12 bit video
-wire hs_n, vs_n;
+wire hs, vs;
+reg hs_n, vs_n;
+wire display_pal, long_frame, interlace;
 wire [3:0] red;
 wire [3:0] green;
 wire [3:0] blue;
@@ -521,20 +527,38 @@ wire [5:0] video_red;
 wire [5:0] video_green;
 wire [5:0] video_blue;
 
+wire osd_pixel_request, osd_frame_request;
+reg [11:0] osd_rgb;
+(* ASYNC_REG = "TRUE" *) reg [1:0] hdmi_reset_sync = 2'b11;
+
+always @(posedge clk_pixel or negedge pll_lock) begin
+    if (!pll_lock)
+        hdmi_reset_sync <= 2'b11;
+    else
+        hdmi_reset_sync <= {hdmi_reset_sync[0], 1'b0};
+end
+
+always @(negedge clk_28m) begin
+    osd_rgb <= {red, green, blue};
+    hs_n <= hs;
+    vs_n <= vs;
+end
+
 osd_u8g2 osd_u8g2 (
         .clk(clk_28m),
         .reset(rst_28m),
+        .pixel_clk(clk_pixel),
+        .pixel_reset(hdmi_reset_sync[1]),
+        .pixel_request(osd_pixel_request),
+        .frame_request(osd_frame_request),
 
         .data_in_strobe(mcu_osd_strobe),
         .data_in_start(mcu_start),
         .data_in(mcu_data_out),
 
-        .hs(hs_n),
-        .vs(vs_n),
-
-        .r_in({red,   2'b00}),
-        .g_in({green, 2'b00}),
-        .b_in({blue,  2'b00}),
+        .r_in({osd_rgb[11:8], 2'b00}),
+        .g_in({osd_rgb[7:4],  2'b00}),
+        .b_in({osd_rgb[3:0],  2'b00}),
 
         .r_out(video_red),
         .g_out(video_green),
@@ -617,7 +641,9 @@ wire [7:0] memory_config = { 4'b0_000, osd_slowmem, osd_chipmem };
 wire [2:0] fastram_config = { 1'b0, osd_fastmem };
 wire [3:0] floppy_config = { osd_floppy_drives, osd_floppy_wrprot, osd_floppy_turbo };
 wire [3:0] video_config = { osd_video_filter, osd_video_scanlines };
+`ifdef ENABLE_TURBO
 wire [2:0] turbo_config = { osd_turbo };
+`endif
 `ifndef DISABLE_IDE
 // FIXME - setting ide_config[5] prevents minimig from using
 // fast chipset bus for GAYLE, which is by default in use
@@ -647,14 +673,19 @@ nanomig nanomig
  .chipset_config(chipset_config),
  .floppy_config(floppy_config),
  .video_config(video_config),
+`ifdef ENABLE_TURBO
  .turbo_config(turbo_config),
+`endif
 `ifndef DISABLE_IDE
  .ide_config(ide_config),
 `endif
 
  // video
- .hs(hs_n), // horizontal sync
- .vs(vs_n), // vertical sync
+ .hs(hs), // horizontal sync
+ .vs(vs), // vertical sync
+ .display_pal(display_pal),
+ .long_frame(long_frame),
+ .interlace(interlace),
  .r(red),
  .g(green),
  .b(blue),
@@ -1036,19 +1067,11 @@ always @(posedge clk_pixel) begin
     end
 end
 
-wire vreset, vpal, interlace, short_frame;
-video_analyzer video_analyzer (
-    .clk         ( clk_28m   ),
-    .hs          ( hs_n      ),
-    .vs          ( vs_n      ),
-    .pal         ( vpal      ),
-    .short_frame ( short_frame ),
-    .screen      ( osd_video_screen ),
-    .interlace   ( interlace ),
-    .vreset      ( vreset    )
-);
+wire [7:0] hdmi_offset_x = (osd_video_screen == 2'd2) ? 8'd110 :
+                           (osd_video_screen == 2'd1) ? 8'd142 : 8'd166;
 
 hdmi #(
+    .VIDEO_RATE(`PIXEL_CLOCK),
     .AUDIO_RATE(AUDIO_RATE),
     .AUDIO_BIT_WIDTH(16),
     .VENDOR_NAME( { "MiSTle", 16'd0} ),
@@ -1061,11 +1084,17 @@ hdmi #(
   .tmds_clock(tmds[0]),
   .tmds(tmds[3:1]),
 
-  .pal_mode(vpal),
-  .short_frame ( short_frame ),
-  .screen ( osd_video_screen ),
+  .pal_mode(display_pal),
+  .long_frame(long_frame),
+  .screen_mode(osd_video_screen),
   .interlace(interlace),
-  .reset(vreset),    // signal to synchronize HDMI
+  .hsync_in(hs_n),
+  .vsync_in(vs_n),
+  .offset_x(hdmi_offset_x),
+  .offset_y(7'd48),
+  .reset(hdmi_reset_sync[1]),
+  .osd_pixel_request(osd_pixel_request),
+  .osd_frame_request(osd_frame_request),
 
   .rgb( { video_red, 2'b00, video_green, 2'b00, video_blue, 2'b00 } )
 );
