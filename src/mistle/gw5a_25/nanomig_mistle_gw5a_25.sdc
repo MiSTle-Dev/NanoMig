@@ -1,9 +1,10 @@
 // do not edit, auto generated from:
 // mistle/gw5a_25/nanomig_common.sdc
+// hdmi/video_mode.sdc
 
 create_clock -name clk85 -period 11.764 -waveform {0 5.882} [get_ports {O_sdram_clk}] -add
 create_clock -name clk_companion -period 50 -waveform {0 25} [get_ports {companion_clk}] -add
-create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_pins {amigaclks/pll_hdmi/u_pll/PLLA_inst/CLKOUT0}] -add
+create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_nets {clk_pixel_x5}] -add
 create_clock -name clk_osc -period 37 -waveform {0 18} [get_ports {clk}] -add
 create_clock -name clk_spi -period 11.764 -waveform {0 5.882} [get_ports {mspi_clk}] -add
 create_clock -name clk28 -period 35.71 -waveform {0 17.85} [get_pins {amigaclks/clk_div_5/clkdiv_inst/CLKOUT}]
@@ -29,3 +30,18 @@ set_false_path -from [get_cells {sysctrl/system_volume*}]
 // enables, so these are multi cycle paths on the 28MHz clock.
 set_multicycle_path -from [get_regs {*PAULA1/pf1/dsklen*}] -to [get_regs {*AGNUS1/bl1/*}] -setup -end 4
 set_multicycle_path -from [get_regs {*PAULA1/pf1/dsklen*}] -to [get_regs {*AGNUS1/bl1/*}] -hold -end 3
+
+// The hdmi audio sample words cross from the 48kHz audio clock into the pixel
+// clock domain through a toggle handshake: the data is written a full audio
+// period (~10us) before the synchronized toggle releases the capture, so the
+// single cycle relationship the analyzer assumes here is meaningless. Left
+// unconstrained the path is only met by lucky placement, and when it is not
+// the captured sample words pick up wrong bits - audible as noisy samples.
+set_false_path -from [get_regs {*packet_picker/audio_sample_word_transfer*}] -to [get_regs {*packet_picker/audio_sample_word_buffer*}]
+// Agnus supplies PAL/NTSC, the long-field flag, and interlace to HDMI.
+set_false_path -from [get_regs {*minimig/AGNUS1/bc1/display_pal*}] -to [get_regs {hdmi/*}]
+set_false_path -from [get_regs {*minimig/AGNUS1/bc1/long_frame*}] -to [get_regs {hdmi/*}]
+set_false_path -from [get_regs {*minimig/AGNUS1/bc1/lace*}] -to [get_regs {hdmi/*}]
+
+// The companion controller supplies the HDMI screen mode.
+set_false_path -from [get_regs {sysctrl/system_video_screen*}] -to [get_regs {hdmi/*}]

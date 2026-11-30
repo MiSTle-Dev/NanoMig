@@ -129,6 +129,16 @@ always @(negedge clk_pixel_x5)
 assign clk_pixel = q[1] | q1d;
 assign clk_28m = clk_pixel;
 
+(* ASYNC_REG = "TRUE" *) reg [1:0] hdmi_reset_sync = 2'b11;
+wire osd_pixel_request, osd_frame_request;
+
+always @(posedge clk_pixel or negedge pll_lock) begin
+    if (!pll_lock)
+        hdmi_reset_sync <= 2'b11;
+    else
+        hdmi_reset_sync <= {hdmi_reset_sync[0], 1'b0};
+end
+
 // blink led 8 once a second to show that the pll and clock
 // divider are running
 reg [31:0] clk_cnt;
@@ -424,7 +434,7 @@ wire [1:0] kbd_mouse_type;
 wire [7:0] kbd_mouse_data;  
 
 wire keyboard_ack;
-wire vs_n;
+reg vs_n;
 
 hid hid (
         .clk(clk_28m),
@@ -495,7 +505,9 @@ sysctrl sysctrl (
 );
    
 // digital 12 bit video
-wire hs_n;
+wire hs, vs;
+reg hs_n;
+wire display_pal, long_frame, interlace;
 wire [3:0] red;
 wire [3:0] green;
 wire [3:0] blue;
@@ -504,20 +516,29 @@ wire [5:0] video_red;
 wire [5:0] video_green;
 wire [5:0] video_blue;   
 
+reg [11:0] osd_rgb;
+
+always @(negedge clk_28m) begin
+    osd_rgb <= {red, green, blue};
+    hs_n <= hs;
+    vs_n <= vs;
+end
+
 osd_u8g2 osd_u8g2 (
         .clk(clk_28m),
         .reset(!pll_lock),
+        .pixel_clk(clk_pixel),
+        .pixel_reset(hdmi_reset_sync[1]),
+        .pixel_request(osd_pixel_request),
+        .frame_request(osd_frame_request),
 
         .data_in_strobe(mcu_osd_strobe),
         .data_in_start(mcu_start),
         .data_in(mcu_data_out),
 
-        .hs(hs_n),
-        .vs(vs_n),
-
-        .r_in({red,   2'b00}),
-        .g_in({green, 2'b00}),
-        .b_in({blue,  2'b00}),
+        .r_in({osd_rgb[11:8], 2'b00}),
+        .g_in({osd_rgb[7:4],  2'b00}),
+        .b_in({osd_rgb[3:0],  2'b00}),
 
         .r_out(video_red),
         .g_out(video_green),
@@ -628,8 +649,11 @@ nanomig nanomig
 `endif
 
  // video
- .hs(hs_n), // horizontal sync
- .vs(vs_n), // vertical sync
+ .hs(hs), // horizontal sync
+ .vs(vs), // vertical sync
+ .display_pal(display_pal),
+ .long_frame(long_frame),
+ .interlace(interlace),
  .r(red),
  .g(green),
  .b(blue),
@@ -978,24 +1002,15 @@ always @(posedge clk_pixel) begin
     end
 end
    
-wire vreset, vpal, interlace, short_frame;
-video_analyzer video_analyzer (
-    .clk         ( clk_28m   ),
-    .hs          ( hs_n      ),
-    .vs          ( vs_n      ),
-    .pal         ( vpal      ),
-    .short_frame ( short_frame ),
-    .screen      ( osd_video_screen ),
-    .interlace   ( interlace ),
-    .vreset      ( vreset    )
-);
 `else
 
-wire vpal = 1'b0;
-wire short_frame = 1'b0;
+wire display_pal = 1'b0;
+wire long_frame = 1'b0;
 wire osd_video_screen = 2'b00;
 wire interlace = 1'b0;
-wire vreset = 1'b0;
+wire hs_n = 1'b1;
+wire vs_n = 1'b1;
+wire clk_audio = 1'b0;
    
 wire [15:0] audio_reg [2];
 assign audio_reg[0] = 16'h0000;
@@ -1009,6 +1024,9 @@ wire [5:0] video_green = 6'b000000;
 wire [5:0] video_blue  = 6'b100000;
    
 `endif //  `ifndef NO_SYS
+
+wire [7:0] hdmi_offset_x = (osd_video_screen == 2'd2) ? 8'd110 :
+                           (osd_video_screen == 2'd1) ? 8'd142 : 8'd166;
 
 `ifdef TMDS_BY_LOGIC   
 wire [1:0] TMDS_clk;   
@@ -1040,11 +1058,17 @@ hdmi #(
   .tmds_clock(TMDS_clk),
   .tmds(TMDS_data),
 
-  .pal_mode(vpal),
-  .short_frame (short_frame),
-  .screen (osd_video_screen),
+  .pal_mode(display_pal),
+  .long_frame(long_frame),
+  .screen_mode(osd_video_screen),
   .interlace(interlace),
-  .reset(vreset),    // signal to synchronize HDMI
+  .hsync_in(hs_n),
+  .vsync_in(vs_n),
+  .offset_x(hdmi_offset_x),
+  .offset_y(7'd48),
+  .reset(hdmi_reset_sync[1]),
+  .osd_pixel_request(osd_pixel_request),
+  .osd_frame_request(osd_frame_request),
 
   .rgb( { 2'b11, video_red, video_green, 2'b00, video_blue, 2'b00 } )
 );

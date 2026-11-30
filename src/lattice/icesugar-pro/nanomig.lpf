@@ -226,6 +226,10 @@ BLOCK PATH FROM CELL "sysctrl/system_fastmem*" ;
 BLOCK PATH FROM CELL "sysctrl/system_turbo*" ;
 BLOCK PATH FROM CELL "sysctrl/system_volume*" ;
 
-BLOCK PATH FROM CELL "*packet_picker/audio_sample_word_transfer*" ;
+BLOCK PATH FROM CELL "nanomig/minimig/AGNUS1/bc1/display_pal*" TO CELL "hdmi/*" ;
+BLOCK PATH FROM CELL "nanomig/minimig/AGNUS1/bc1/long_frame*" TO CELL "hdmi/*" ;
+BLOCK PATH FROM CELL "nanomig/minimig/AGNUS1/bc1/lace*" TO CELL "hdmi/*" ;
+BLOCK PATH FROM CELL "sysctrl/system_video_screen*" TO CELL "hdmi/*" ;
+BLOCK PATH FROM CELL "*packet_picker/audio_sample_word_transfer*" TO CELL "*packet_picker/audio_sample_word_buffer*" ;
 
 MULTICYCLE FROM CELL "*PAULA1/pf1/dsklen*" TO CELL "*AGNUS1/bl1/*" 4X ;

@@ -22,6 +22,8 @@ begin
         counter <= 5'd0;
     else if (data_island_period)
         counter <= counter + 5'd1;
+    else
+        counter <= 0;
 end
 // BCH packets 0 to 3 are transferred two bits at a time, see Section 5.2.3.4 for further information.
 wire [5:0] counter_t2 = {counter, 1'b0};

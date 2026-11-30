@@ -43,6 +43,8 @@ module agnus_beamcounter
 	output reg        _vsync,         // vertical sync
 	output            field1,         // 
 	output reg        lace,
+	output reg        long_frame,     // long field flag (LOF)
+	output reg        display_pal,    // display standard from the effective vertical total
 	output            _csync,         // composite sync
 	output reg        hblank,         // video blanking
 	output reg        vblank,         // video blanking
@@ -101,7 +103,6 @@ parameter VBSTOP_NTSC_VAL = 9'd20;           // vertical blanking end (PAL 26 li
 
 //--------------------------------------------------------------------------------------
 
-reg long_frame; // 1 : long frame (313 lines); 0 : normal frame (312 lines)
 reg long_line;	 // long line signal for NTSC compatibility (actually long lines are not supported yet)
 
 //beamcounter read registers VPOSR and VHPOSR
@@ -231,6 +232,9 @@ wire [10:0] vsstrt  = varvsyen && varbeamen ? vsstrt_reg  : VSSTRT_VAL[10:0];
 wire [10:0] vsstop  = varvsyen && varbeamen ? vsstop_reg  : VSSTOP_VAL[10:0];
 //wire [10:0] vbstrt  = varvben  && varbeamen ? vbstrt_reg  : VBSTRT_VAL[10:0];
 wire [10:0] vbstop  = varvben  && varbeamen ? vbstop_reg  : pal ? VBSTOP_PAL_VAL : VBSTOP_NTSC_VAL;
+
+always @(posedge clk)
+	display_pal <= (vtotal != VTOTAL_NTSC_VAL);
 
 assign htotal_out    = htotal;
 assign harddis_out   = harddis || varbeamen || varvben;
