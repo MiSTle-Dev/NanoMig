@@ -790,36 +790,34 @@ sysctrl #(
         .leds(),
         .color(ws2812_color)
 );
-   
+
 // digital 12 bit video
 wire display_pal, long_frame, interlace;
+
 wire [3:0] red;
 wire [3:0] green;
 wire [3:0] blue;
-   
+
 wire [5:0] video_red;
 wire [5:0] video_green;
-wire [5:0] video_blue;   
+wire [5:0] video_blue;
+
+wire hs, vs;
+reg hs_n, vs_n;
+
+reg [11:0] osd_rgb;
 
 `ifdef ENABLE_HDMI
 wire hdmi_reset_request = !pll_lock || !video_locked;
 (* ASYNC_REG = "TRUE" *) reg [1:0] hdmi_reset_sync = 2'b11;
 
 always @(posedge clk_pixel or posedge hdmi_reset_request) begin
-    if (hdmi_reset_request)
-        hdmi_reset_sync <= 2'b11;
-    else
-        hdmi_reset_sync <= {hdmi_reset_sync[0], 1'b0};
+    if (hdmi_reset_request) hdmi_reset_sync <= 2'b11;
+    else hdmi_reset_sync <= {hdmi_reset_sync[0], 1'b0};
 end
-
-wire hs, vs;
-
-reg hs_n, vs_n;
 
 wire osd_pixel_request;
 wire osd_frame_request;
-
-reg [11:0] osd_rgb;
 
 // Launch the native RGB and hsync / vsync half a chipset cycle before its next rising edge.
 always @(negedge clk_28m) begin
@@ -833,17 +831,11 @@ osd_u8g2 osd_u8g2 (
         .pixel_reset(hdmi_reset_sync[1]),
         .pixel_request(osd_pixel_request),
         .frame_request(osd_frame_request),
+
         .r_in({osd_rgb[11:8], 2'b00}),
         .g_in({osd_rgb[7:4],  2'b00}),
         .b_in({osd_rgb[3:0],  2'b00}),
-`else
-osd_u8g2_lcd osd_u8g2 (
-        .hs(hs_n),
-        .vs(vs_n),
-        .r_in({red,   2'b00}),
-        .g_in({green, 2'b00}),
-        .b_in({blue,  2'b00}),
-`endif
+
         .clk(clk_28m),
         .reset(rst_28m),
 
@@ -854,7 +846,36 @@ osd_u8g2_lcd osd_u8g2 (
         .r_out(video_red),
         .g_out(video_green),
         .b_out(video_blue)
-);   
+);
+
+`else
+// Pass-through for LCD-variant which uses same clock for video output
+always @(*) begin
+    osd_rgb = {red, green, blue};
+    hs_n    = hs;
+    vs_n    = vs;
+end
+
+osd_u8g2_lcd osd_u8g2 (
+        .hs(hs_n),
+        .vs(vs_n),
+
+        .r_in({osd_rgb[11:8], 2'b00}),
+        .g_in({osd_rgb[7:4],  2'b00}),
+        .b_in({osd_rgb[3:0],  2'b00}),
+
+        .clk(clk_28m),
+        .reset(rst_28m),
+
+        .data_in_strobe(mcu_osd_strobe),
+        .data_in_start(mcu_start),
+        .data_in(mcu_data_out),
+
+        .r_out(video_red),
+        .g_out(video_green),
+        .b_out(video_blue)
+);
+`endif
 
 /* ---------------------- Minimig chipset ----------------------- */
 

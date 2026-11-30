@@ -13,7 +13,6 @@
 `define ENABLE_HDMI
 `define ENABLE_TG68K
 `define ENABLE_AGA
-`define CPU_SLOW14
 `define ENABLE_CACHE
 `define ENABLE_TURBO
 `define NO_WS2812

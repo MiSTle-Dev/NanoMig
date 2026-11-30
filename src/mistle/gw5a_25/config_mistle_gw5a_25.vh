@@ -6,7 +6,7 @@
 `define USER_N
 `define ENABLE_MIDI
 `define SDRAM_DATA_WIDTH 16
-`define SDRAM_RAS_WIDTH 13
+`define SDRAM_RAS_WIDTH 12
 `define SDRAM_CAS_WIDTH 9
 `define SDRAM_SYNC_DELAY 2
 `define ENABLE_FASTMEM_8MB
