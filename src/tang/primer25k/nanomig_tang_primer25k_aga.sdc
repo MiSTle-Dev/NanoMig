@@ -40,12 +40,14 @@ set_multicycle_path -from [get_regs {*PAULA1/pf1/dsklen*}] -to [get_regs {*AGNUS
 // unconstrained the path is only met by lucky placement, and when it is not
 // the captured sample words pick up wrong bits - audible as noisy samples.
 set_false_path -from [get_regs {*packet_picker/audio_sample_word_transfer*}] -to [get_regs {*packet_picker/audio_sample_word_buffer*}]
+set_false_path -from [get_cells {sysctrl/system_turbo*}]
+set_false_path -from [get_cells {sysctrl/system_cpu*}]
+// the TG68K advances at most every second clk28 cycle (CPU_SLOW14 in
+// cpu_wrapper.v), so all its internal register to register paths are
+// true two cycle paths
 set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_regs {*cpu_inst_p/*}] -setup -end 2
 set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_regs {*cpu_inst_p/*}] -hold -end 1
 
-// the TG68K only advances every second clk_28 cycle (CPU_SLOW14), so its reset has two cycles too
-set_multicycle_path -from [get_regs {cpu_reset*}] -to [get_regs {*cpu_inst_p/*}] -setup -end 2
-set_multicycle_path -from [get_regs {cpu_reset*}] -to [get_regs {*cpu_inst_p/*}] -hold -end 1
 // Agnus supplies PAL/NTSC, the long-field flag, and interlace to HDMI.
 set_false_path -from [get_regs {*minimig/AGNUS1/bc1/display_pal*}] -to [get_regs {hdmi/*}]
 set_false_path -from [get_regs {*minimig/AGNUS1/bc1/long_frame*}] -to [get_regs {hdmi/*}]

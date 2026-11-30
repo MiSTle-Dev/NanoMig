@@ -39,20 +39,13 @@ set_multicycle_path -from [get_regs {*PAULA1/pf1/dsklen*}] -to [get_regs {*AGNUS
 // unconstrained the path is only met by lucky placement, and when it is not
 // the captured sample words pick up wrong bits - audible as noisy samples.
 set_false_path -from [get_regs {*packet_picker/audio_sample_word_transfer*}] -to [get_regs {*packet_picker/audio_sample_word_buffer*}]
-set_false_path -from [get_cells {sysctrl/system_cpu*}]
 set_false_path -from [get_cells {sysctrl/system_turbo*}]
-
+set_false_path -from [get_cells {sysctrl/system_cpu*}]
 // the TG68K advances at most every second clk28 cycle (CPU_SLOW14 in
 // cpu_wrapper.v), so all its internal register to register paths are
 // true two cycle paths
 set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_regs {*cpu_inst_p/*}] -setup -end 2
 set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_regs {*cpu_inst_p/*}] -hold -end 1
-
-// the TG68K register file is distributed LUT ram, not covered by get_regs,
-// so additionally relax paths ending at any pin inside the cpu core
-// TODO: Check why this works for the nano20k but not for the gw5a_25
-//set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_pins {*cpu_inst_p/*/DI* *cpu_inst_p/*/AD* *cpu_inst_p/*/WRE}] -setup -end 2
-//set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_pins {*cpu_inst_p/*/DI* *cpu_inst_p/*/AD* *cpu_inst_p/*/WRE}] -hold -end 1
 // Agnus supplies PAL/NTSC, the long-field flag, and interlace to HDMI.
 set_false_path -from [get_regs {*minimig/AGNUS1/bc1/display_pal*}] -to [get_regs {hdmi/*}]
 set_false_path -from [get_regs {*minimig/AGNUS1/bc1/long_frame*}] -to [get_regs {hdmi/*}]
