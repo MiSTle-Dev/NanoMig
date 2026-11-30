@@ -15,7 +15,7 @@ module packet_picker
     input logic clk_pixel,
     input logic clk_audio,
     input logic reset,
-    input logic [7:0] cea,
+    input logic [7:0] video_id_code,
     input logic video_field_end,
     input logic packet_enable,
     input logic [4:0] packet_pixel_counter,
@@ -82,14 +82,6 @@ always_ff @(posedge clk_pixel)
 logic sample_buffer_current = 1'b0;
 logic [1:0] samples_remaining = 2'd0;
 logic [23:0] audio_sample_word_buffer [1:0] [3:0] [1:0];
-logic [AUDIO_BIT_WIDTH-1:0] audio_sample_word_transfer_mux [1:0];
-always_comb
-begin
-    if (audio_sample_word_transfer_control_synchronizer_chain[0] ^ audio_sample_word_transfer_control_synchronizer_chain[1])
-        audio_sample_word_transfer_mux = audio_sample_word_transfer;
-    else
-        audio_sample_word_transfer_mux = '{audio_sample_word_buffer[sample_buffer_current][samples_remaining][1][23:(24-AUDIO_BIT_WIDTH)], audio_sample_word_buffer[sample_buffer_current][samples_remaining][0][23:(24-AUDIO_BIT_WIDTH)]};
-end
 
 logic sample_buffer_used = 1'b0;
 logic sample_buffer_ready = 1'b0;
@@ -101,8 +93,8 @@ begin
 
     if (audio_sample_word_transfer_control_synchronizer_chain[0] ^ audio_sample_word_transfer_control_synchronizer_chain[1])
     begin
-        audio_sample_word_buffer[sample_buffer_current][samples_remaining][0] <=  24'(audio_sample_word_transfer_mux[0])<<(24-AUDIO_BIT_WIDTH);
-        audio_sample_word_buffer[sample_buffer_current][samples_remaining][1] <=  24'(audio_sample_word_transfer_mux[1])<<(24-AUDIO_BIT_WIDTH);
+        audio_sample_word_buffer[sample_buffer_current][samples_remaining][0] <=  24'(audio_sample_word_transfer[0])<<(24-AUDIO_BIT_WIDTH);
+        audio_sample_word_buffer[sample_buffer_current][samples_remaining][1] <=  24'(audio_sample_word_transfer[1])<<(24-AUDIO_BIT_WIDTH);
         if (samples_remaining == 2'd3)
         begin
             samples_remaining <= 2'd0;
@@ -115,7 +107,6 @@ begin
 end
 
 logic [23:0] audio_sample_word_packet [3:0] [1:0];
-logic [3:0] audio_sample_word_present_packet;
 
 logic [7:0] frame_counter = 8'd0;
 int k;
@@ -132,12 +123,12 @@ begin
             frame_counter = frame_counter - 8'd192;
     end
 end
-audio_sample_packet #(.SAMPLING_FREQUENCY(SAMPLING_FREQUENCY), .WORD_LENGTH({{WORD_LENGTH[0], WORD_LENGTH[1], WORD_LENGTH[2]}, WORD_LENGTH_LIMIT})) audio_sample_packet (.frame_counter(frame_counter), .valid_bit('{2'b00, 2'b00, 2'b00, 2'b00}), .user_data_bit('{2'b00, 2'b00, 2'b00, 2'b00}), .audio_sample_word(audio_sample_word_packet), .audio_sample_word_present(audio_sample_word_present_packet), .header(headers[2]), .sub(subs[2]));
+audio_sample_packet #(.SAMPLING_FREQUENCY(SAMPLING_FREQUENCY), .WORD_LENGTH({{WORD_LENGTH[0], WORD_LENGTH[1], WORD_LENGTH[2]}, WORD_LENGTH_LIMIT})) audio_sample_packet (.frame_counter(frame_counter), .valid_bit('{2'b00, 2'b00, 2'b00, 2'b00}), .user_data_bit('{2'b00, 2'b00, 2'b00, 2'b00}), .audio_sample_word(audio_sample_word_packet), .header(headers[2]), .sub(subs[2]));
 
 
 auxiliary_video_information_info_frame #(
     .IT_CONTENT(IT_CONTENT)
-) auxiliary_video_information_info_frame(.cea(cea), .header(headers[130]), .sub(subs[130]));
+) auxiliary_video_information_info_frame(.video_id_code(video_id_code), .header(headers[130]), .sub(subs[130]));
 
 
 source_product_description_info_frame #(.VENDOR_NAME(VENDOR_NAME), .PRODUCT_DESCRIPTION(PRODUCT_DESCRIPTION), .SOURCE_DEVICE_INFORMATION(SOURCE_DEVICE_INFORMATION)) source_product_description_info_frame(.header(headers[131]), .sub(subs[131]));
@@ -174,7 +165,6 @@ begin
         begin
             packet_type <= 8'd2;
             audio_sample_word_packet <= audio_sample_word_buffer[!sample_buffer_current];
-            audio_sample_word_present_packet <= 4'b1111;
             sample_buffer_used <= 1'b1;
         end
         else if (!audio_info_frame_sent)

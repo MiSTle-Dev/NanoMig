@@ -249,6 +249,8 @@ module minimig
 	output	      _csync, // composite sync
 	output	      field1,
 	output	      lace,
+	output wire   long_frame,
+	output wire   display_pal,
 	output	      hblank,
 	output	      vblank,
 	output [7:0]  red,
@@ -469,6 +471,8 @@ agnus AGNUS1
 	.hde(hde),
 	.field1(field1),
 	.lace(lace),
+	.long_frame(long_frame),
+	.display_pal(display_pal),
 	.hblank(hbl),
 	.vblank(vblank),
 	.sol(sol),

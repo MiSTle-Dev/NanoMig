@@ -426,7 +426,7 @@ if {$dev eq "nano20k"} {
 
     # sdram config
     lappend defines "SDRAM_DATA_WIDTH 16"
-    lappend defines "SDRAM_RAS_WIDTH 13"
+    lappend defines "SDRAM_RAS_WIDTH 12"
     lappend defines "SDRAM_CAS_WIDTH 9"
     lappend defines "SDRAM_SYNC_DELAY 2"
     lappend defines "ENABLE_FASTMEM_8MB"
@@ -568,9 +568,8 @@ if {$dev eq "nano20k"} {
     lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE"
     lappend defines "DENISE_EBR" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
 
-    # once tg68k is enabled add its timing constraints
-    lappend sdc mistle/gw5a_25/nanomig_tg68k.sdc
-	
+    lappend sdc tang/mega138kpro/nanomig.sdc mistle/gw5a_25/nanomig_tg68k.sdc
+
     set dev_path "tang/mega138kpro"
     
 } elseif {$dev eq "console60k"} {
@@ -625,8 +624,7 @@ if {$dev eq "nano20k"} {
     lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE"
     lappend defines "DENISE_EBR" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
 
-    # once tg68k is enabled add its timing constraints
-    lappend sdc mistle/gw5a_25/nanomig_tg68k.sdc
+    lappend sdc tang/console60k/nanomig.sdc mistle/gw5a_25/nanomig_tg68k.sdc
 
     # also enable the audio amplifier
     lappend defines "ENABLE_PA"
@@ -824,14 +822,13 @@ if {$dev eq "nano20k"} {
     add_file_v mistle/gw5a_25/amigaclks.v
     add_file_v top.sv
     
-    add_file tang/primer25k/gowin_clkdiv/gowin_clkdiv.v
+    add_file_v tang/primer25k/gowin_clkdiv/gowin_clkdiv.v
     add_file_v mistle/gw3a_20/gowin_pll/pll_142m.v
     add_file_v mistle/gw3a_20/gowin_dp/sector_dpram.v
     add_file_v mistle/gw3a_20/gowin_dp/ide_dpram.v
 
-    # re-use files from gw5a
+    # re-use the pin layout from gw5a; the SDC is assembled below
     add_file_cst mistle/gw5a_25/nanomig.cst
-    add_file_sdc mistle/gw5a_25/nanomig.sdc
 
     set_option_int -use_mspi_as_gpio 1
     set_option_int -use_sspi_as_gpio 1
@@ -852,7 +849,6 @@ if {$dev eq "nano20k"} {
     add_file_v tang/mega138kpro/gowin_dpb/ide_dpram.v
 
     add_file_cst tang/mega138kpro/nanomig.cst
-    add_file_sdc tang/mega138kpro/nanomig.sdc
 
     set_option_int -use_mspi_as_gpio 1
     set_option_int -use_sspi_as_gpio 1
@@ -875,7 +871,6 @@ if {$dev eq "nano20k"} {
     add_file_v tang/console60k/gowin_dpb/ide_dpram.v
 
     add_file_cst tang/console60k/nanomig.cst
-    add_file_sdc tang/console60k/nanomig.sdc
 
     set_option_int -use_mspi_as_gpio 1
     set_option_int -use_sspi_as_gpio 1
@@ -901,7 +896,7 @@ if {$dev eq "nano20k"} {
     add_file_v tang/mega138kpro/gowin_dpb/ide_dpram.v
 
     add_file_cst tang/console138k/nanomig.cst
-    add_file_sdc tang/console138k/nanomig.sdc
+    lappend sdc tang/console138k/nanomig.sdc
 
     set_option_int -use_mspi_as_gpio 1
     set_option_int -use_sspi_as_gpio 1
@@ -1002,10 +997,9 @@ if {[lsearch -exact $defines "ENABLE_TG68K"] >= 0} {
     }
 }
 
-add_file_v misc/video_analyzer.v
-
 # include hdmi parts unless HDMI is disabled
 if {[lsearch -exact $defines "ENABLE_HDMI"] >= 0} {
+    lappend sdc hdmi/video_mode.sdc
     add_file_v hdmi/audio_clock_regeneration_packet.sv
     add_file_v hdmi/audio_info_frame.sv
     add_file_v hdmi/audio_sample_packet.sv

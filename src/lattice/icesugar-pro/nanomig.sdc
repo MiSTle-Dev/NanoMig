@@ -19,7 +19,11 @@ set_false_path -from [get_cells {sysctrl.system_fastmem*}]
 set_false_path -from [get_cells {sysctrl.system_turbo*}]
 set_false_path -from [get_cells {sysctrl.system_volume*}]
 
-set_false_path -from [get_cells {*packet_picker/audio_sample_word_transfer*}]
+set_false_path -from [get_cells {nanomig.minimig.AGNUS1.bc1.display_pal*}] -to [get_cells {hdmi.*}]
+set_false_path -from [get_cells {nanomig.minimig.AGNUS1.bc1.long_frame*}] -to [get_cells {hdmi.*}]
+set_false_path -from [get_cells {nanomig.minimig.AGNUS1.bc1.lace*}] -to [get_cells {hdmi.*}]
+set_false_path -from [get_cells {sysctrl.system_video_screen*}] -to [get_cells {hdmi.*}]
+set_false_path -from [get_cells {hdmi.true_hdmi_output.packet_picker.audio_sample_word_transfer*}] -to [get_cells {hdmi.true_hdmi_output.packet_picker.audio_sample_word_buffer*}]
 
 set_multicycle_path -from [get_cells {*PAULA1/pf1/dsklen*}] -to [get_cells {*AGNUS1/bl1/*}] -setup 4
 set_multicycle_path -from [get_cells {*PAULA1/pf1/dsklen*}] -to [get_cells {*AGNUS1/bl1/*}] -hold 3
