@@ -118,12 +118,18 @@ entity TG68KdotC_Kernel is
 		);
 	port(clk						: in std_logic;
 		nReset					: in std_logic;			--low active
-		clkena_in				: in std_logic:='1';
+-- removed default values to temporarily fix around bug in Gowin IDE V1.9.12.04
+--		clkena_in				: in std_logic:='1';
+		clkena_in				: in std_logic;
 		data_in					: in std_logic_vector(15 downto 0);
-		IPL						: in std_logic_vector(2 downto 0):="111";
-		IPL_autovector			: in std_logic:='0';
-		berr						: in std_logic:='0';					-- only 68000 Stackpointer dummy
-		CPU						: in std_logic_vector(1 downto 0):="00";  -- 00->68000  01->68010  11->68020(only some parts - yet)
+--		IPL						: in std_logic_vector(2 downto 0):="111";
+		IPL						: in std_logic_vector(2 downto 0);
+--		IPL_autovector			: in std_logic:='0';
+		IPL_autovector			: in std_logic;
+--		berr						: in std_logic:='0';					-- only 68000 Stackpointer dummy
+		berr						: in std_logic;
+--		CPU						: in std_logic_vector(1 downto 0):="00";  -- 00->68000  01->68010  11->68020(only some parts - yet)
+		CPU						: in std_logic_vector(1 downto 0);
 		addr_out					: out std_logic_vector(31 downto 0);
 		data_write				: out std_logic_vector(15 downto 0);
 		nWr						: out std_logic;

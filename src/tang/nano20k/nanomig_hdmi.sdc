@@ -1,4 +1,4 @@
-create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_nets {clk_pixel_x5}] -add
+create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_pins {amigaclks/tmdsclk_inst/CLKOUT}] -add
 
 // The hdmi audio sample words cross from the 48kHz audio clock into the pixel
 // clock domain through a toggle handshake: the data is written a full audio
