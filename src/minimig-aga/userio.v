@@ -71,6 +71,8 @@ parameter KEY_PGDOWN  = 8'h6d;
 
 
 // local signals
+reg   [15:0] _mjoy1;        // first sync stage, joystick 1
+reg   [15:0] _mjoy2;        // first sync stage, joystick 2
 reg   [15:0] _sjoy1;        // synchronized joystick 1 signals
 reg   [15:0] _djoy1;        // synchronized joystick 1 signals
 reg   [15:0] _sjoy2;        // synchronized joystick 2 signals
@@ -211,11 +213,19 @@ wire [15:0] joy1 = joy_ana_en ? {{12{1'b1}}, _joy1[6], 1'b1, _joy1[4], _joy1[5]}
 wire [15:0] joy2 = joy_ana_en ? {{12{1'b1}}, _joy2[6], 1'b1, _joy2[4], _joy2[5]} : _joy2;
 
 // input synchronization of external signals
+// Sampled on clk7_en, like the quadrature decoders below: sampled on every
+// 28 MHz clock, a pin change showed in _sjoy/_djoy for one clock only and the
+// decoders (clk7_en, 1 clock in 4) missed 3 of 4 DB9 mouse steps. _mjoy is an
+// extra stage for the asynchronous DB9 pins.
 always @ (posedge clk) begin
-	_sjoy1 <= joy_swap ? joy1 : joy2;
-	_djoy1 <= _sjoy1;
-	_sjoy2 <= joy_swap ? joy2 : joy1;
-	_djoy2 <= _sjoy2;
+	if (clk7_en) begin
+		_mjoy1 <= joy_swap ? joy1 : joy2;
+		_sjoy1 <= _mjoy1;
+		_djoy1 <= _sjoy1;
+		_mjoy2 <= joy_swap ? joy2 : joy1;
+		_sjoy2 <= _mjoy2;
+		_djoy2 <= _sjoy2;
+	end
 end
 
 // port 1 automatic mouse/joystick switch
