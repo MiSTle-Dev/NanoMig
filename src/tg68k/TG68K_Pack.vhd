@@ -136,8 +136,12 @@ package TG68K_Pack is
 	port(
 		clk						: in std_logic;
 		Reset						: in std_logic;
-		CPU						: in std_logic_vector(1 downto 0):="00";  -- 00->68000  01->68010  11->68020(only some parts - yet)
-		clkena_lw				: in std_logic:='1';
+-- removed default values to work around a bug in Gowin IDE V1.9.12.04: it
+-- uses the default instead of the connected signal (see TG68KdotC_Kernel.vhd)
+--		CPU						: in std_logic_vector(1 downto 0):="00";  -- 00->68000  01->68010  11->68020(only some parts - yet)
+		CPU						: in std_logic_vector(1 downto 0);  -- 00->68000  01->68010  11->68020(only some parts - yet)
+--		clkena_lw				: in std_logic:='1';
+		clkena_lw				: in std_logic;
 		execOPC					: in bit;
 		decodeOPC				: in bit;
 		exe_condition			: in std_logic;
