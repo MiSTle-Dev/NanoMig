@@ -578,6 +578,11 @@ assign ram_dout     = fastram_dout;
 
 wire [7:0] sdc_byte_out_data_fdc;   
 wire [31:0] sdc_sector_fdc;  // from inside minimig/floppy
+wire [3:0]  sdc_rd_fdc;      // floppy requests, see the sd card arbiter below
+wire [3:0]  sdc_wr_fdc;
+wire        sdc_busy_fdc;    // sd card status as seen by the floppy
+wire        sdc_done_fdc;
+wire        sdc_byte_in_strobe_fdc;
 
 // ==============================================================================
 // ===================================== IDE ====================================
@@ -655,10 +660,42 @@ reg [31:0] ide_sdc_sector;
    
 reg [1:0] ide_reported;   
    
-assign sdc_sector = (ide_sdc_rd||ide_sdc_wr)?ide_sdc_sector:sdc_sector_fdc;      
-assign sdc_rd[7:4] = { 2'b00, ide_sdc_rd }; 
-assign sdc_wr[7:4] = { 2'b00, ide_sdc_wr }; 
-   
+// The sd card is shared by the floppy and the IDE and has one owner at a
+// time: only the owner's request, sector, busy, done and data strobes pass.
+// The other requester sees an idle card and keeps its request pending.
+localparam SD_NONE = 2'd0, SD_FDC = 2'd1, SD_IDE = 2'd2;
+reg [1:0] sd_owner = SD_NONE;
+wire      sd_fdc = sd_owner == SD_FDC;
+wire      sd_ide = sd_owner == SD_IDE;
+wire      sd_fdc_req = |{ sdc_rd_fdc, sdc_wr_fdc };
+wire      sd_ide_req = |{ ide_sdc_rd, ide_sdc_wr };
+
+always @(posedge clk_sys) begin
+   if(sd_owner == SD_NONE) begin
+      if(!sdc_busy) begin
+         if(sd_fdc_req)      sd_owner <= SD_FDC;
+         else if(sd_ide_req) sd_owner <= SD_IDE;
+      end
+   end else
+      // A requester holds its request until the card is busy for it and
+      // starts a new one only after the card is idle again. The owner is
+      // released when the card is idle and the owner has no request: after
+      // its request has been served, or when it withdrew a request the card
+      // had not taken yet (an Amiga reset clears the floppy's request).
+      if(!sdc_busy && !(sd_fdc ? sd_fdc_req : sd_ide_req))
+         sd_owner <= SD_NONE;
+end
+
+assign sdc_sector  = sd_ide ? ide_sdc_sector : sdc_sector_fdc;
+assign sdc_rd      = { 2'b00, sd_ide ? ide_sdc_rd : 2'b00, sd_fdc ? sdc_rd_fdc : 4'b0000 };
+assign sdc_wr      = { 2'b00, sd_ide ? ide_sdc_wr : 2'b00, sd_fdc ? sdc_wr_fdc : 4'b0000 };
+assign sdc_busy_fdc           = sd_fdc && sdc_busy;
+assign sdc_done_fdc           = sd_fdc && sdc_done;
+assign sdc_byte_in_strobe_fdc = sd_fdc && sdc_byte_in_strobe;
+wire   sdc_busy_ide           = sd_ide && sdc_busy;
+wire   sdc_done_ide           = sd_ide && sdc_done;
+wire   sdc_byte_in_strobe_ide = sd_ide && sdc_byte_in_strobe;
+
 localparam DRIVES = 2;
    
 // default drive parameters. Should be taken from RDB sector 0   
@@ -702,7 +739,7 @@ always @(posedge clk_sys) begin
 
       // check if drive is in state IDE_DRV_STATE_MNT and no sd read is in progress.
       // Request block rdb_blk, one drive at a time as sector and rd are shared.
-      if(!ide_sdc_rd && !sdc_busy) begin
+      if(!ide_sdc_rd && !sdc_busy_ide) begin
          if(ide_drv_state[drv] == IDE_DRV_STATE_MNT &&
             (drv == 0 || ide_drv_state[0] != IDE_DRV_STATE_MNT)) begin
             ide_sdc_sector <= { 28'd0, rdb_blk[drv] };
@@ -714,7 +751,7 @@ always @(posedge clk_sys) begin
       if(ide_drv_state[drv] == IDE_DRV_STATE_NONE) rdb_blk[drv] <= 4'd0;
 
       // check if amiga wants to read a sector
-      if(!sdc_busy && !ide_sdc_rd && ide_exec == IDE_EXEC_READ_SECTOR ) begin
+      if(!sdc_busy_ide && !ide_sdc_rd && ide_exec == IDE_EXEC_READ_SECTOR ) begin
          // this really only works with HW multipliers in the FPGA
          ide_sdc_sector <= (ide_cylinder * heads[ide_drv] + ide_head) * sectors[ide_drv] +
                      ide_sector - 1;
@@ -730,7 +767,7 @@ always @(posedge clk_sys) begin
       end
 
       // check if amiga wants to write
-      if (!sdc_busy && !ide_sdc_wr && ide_exec == IDE_EXEC_WRITE_SECTOR ) begin
+      if (!sdc_busy_ide && !ide_sdc_wr && ide_exec == IDE_EXEC_WRITE_SECTOR ) begin
          // this really only works with HW multipliers in the FPGA
          ide_sdc_sector <= (ide_cylinder * heads[ide_drv] + ide_head) * sectors[ide_drv] +
                      ide_sector - 1;
@@ -744,7 +781,7 @@ always @(posedge clk_sys) begin
       end
 
       // sd card has accepted read request
-      if ( ide_sdc_rd && sdc_busy ) begin
+      if ( ide_sdc_rd && sdc_busy_ide ) begin
          ide_sdc_rd <= 2'b00;
 
          // parse rdb unless the amiga has requested this sector
@@ -756,7 +793,7 @@ always @(posedge clk_sys) begin
       end
 
       // sd card has accepted write request
-      if ( ide_sdc_wr && sdc_busy ) begin
+      if ( ide_sdc_wr && sdc_busy_ide ) begin
          ide_sdc_wr <= 2'b00;
 
       // ...
@@ -764,7 +801,7 @@ always @(posedge clk_sys) begin
 
       // parsing the rdb in one of the first 16 blocks of the harddisk image
       // gives the cylinders, heads and sectors to be used
-      if ( (ide_drv_state[drv] == IDE_DRV_STATE_PARSE) && sdc_byte_in_strobe ) begin
+      if ( (ide_drv_state[drv] == IDE_DRV_STATE_PARSE) && sdc_byte_in_strobe_ide ) begin
          // no 'RDSK' header in this block: try the next block or give up
          // if rdb_blk has wrapped to 0, i.e. block 15 was the last one
          if ( sdc_byte_addr[8:2] == 7'd0 && sdc_byte_in_data != rdsk_chr )
@@ -908,7 +945,7 @@ always @(posedge clk_sys, posedge reset) begin
 
 	IDE_EXEC_SEND_PAYLOAD: begin
 	   // transmit 256 words of payload
-	   if ( sdc_byte_in_strobe && sdc_byte_addr == 9'd511 ) begin
+	   if ( sdc_byte_in_strobe_ide && sdc_byte_addr == 9'd511 ) begin
 	      // decrease sector counter and increase sector number.
 	      ide_sector_cnt <= ide_sector_cnt - 8'd1;
 
@@ -961,14 +998,14 @@ always @(posedge clk_sys, posedge reset) begin
 	
 	IDE_EXEC_READ_SECTOR: begin
 	   // sd card has accepted request
-	   if ( ide_sdc_rd && sdc_busy ) begin
+	   if ( ide_sdc_rd && sdc_busy_ide ) begin
 	      ide_exec <= IDE_EXEC_SEND_PAYLOAD;
 	   end
 	end
 
 	IDE_EXEC_WRITE_SECTOR: begin
 	   // sd card has accepted request
-	   if ( ide_sdc_wr && sdc_busy ) begin
+	   if ( ide_sdc_wr && sdc_busy_ide ) begin
 	      ide_exec <= IDE_EXEC_RECV_PAYLOAD;
 	      ide_exec_cnt <= 9'd0;
 	   end
@@ -976,7 +1013,7 @@ always @(posedge clk_sys, posedge reset) begin
 
 	IDE_EXEC_RECV_PAYLOAD: begin
 	   // acknowwledge by IRQ once sd card has received the full sector
-	   if ( sdc_done ) begin
+	   if ( sdc_done_ide ) begin
 
 	      // decrease sector counter and increase sector number.
 	      ide_sector_cnt <= ide_sector_cnt - 8'd1;
@@ -1290,7 +1327,7 @@ wire [15:0] ide_set_register_data =
 // assemble words from bytes
 reg [7:0] sdc_even_byte;   
 always @(posedge clk_sys)
-  if ( sdc_byte_in_strobe && !sdc_byte_addr[0] )
+  if ( sdc_byte_in_strobe_ide && !sdc_byte_addr[0] )
     sdc_even_byte <= sdc_byte_in_data;
 
 // wire [15:0] ide_payload_data = ide_drv?{ sdc_byte_in_data, sdc_even_byte }:16'h0000;  
@@ -1322,13 +1359,9 @@ assign ide_writedata =
 wire ide_read = !ide_exec_cnt[0] &&
      (ide_exec == IDE_EXEC_GET_REGS); 
 
-// signal to toggle between ide and fdc
-reg ide_active = 0;
-always @(posedge clk_sys) begin
-   if( |{sdc_rd[5:4],sdc_wr[5:4]} ) ide_active <= 1'b1;
-   if( |{sdc_rd[3:0],sdc_wr[3:0]} ) ide_active <= 1'b0;
-end   
-   
+// write data comes from the IDE while it owns the sd card
+wire ide_active = sd_ide;
+
 // IDE payload is being received in 16 bit words from but is being sent
 // as bytes to the SD card
 reg [7:0] ide_readdataD;
@@ -1364,16 +1397,19 @@ wire ide_write = (!ide_exec_cnt[0] && (
 
      // the address toggles one time _after_ all payload has received
      // this is happening in the write sector state before the next setcor is being read
-     ||((ide_exec == IDE_EXEC_WRITE_SECTOR) && sdc_addr_toggle)
-     ||((ide_exec == IDE_EXEC_RECV_PAYLOAD) && sdc_addr_toggle)
+     ||((ide_exec == IDE_EXEC_WRITE_SECTOR) && sdc_addr_toggle && !sd_fdc)
+     ||((ide_exec == IDE_EXEC_RECV_PAYLOAD) && sdc_addr_toggle && !sd_fdc)
 
      // forward the word every second byte received from the sd card
-     ||((ide_exec == IDE_EXEC_SEND_PAYLOAD) && sdc_byte_in_strobe && sdc_byte_addr[0]));
+     ||((ide_exec == IDE_EXEC_SEND_PAYLOAD) && sdc_byte_in_strobe_ide && sdc_byte_addr[0]));
 
 `else // !`ifdef ENABLE_IDE
-assign sdc_sector = sdc_sector_fdc;      
-assign sdc_rd[7:4] = 4'b0000; 
-assign sdc_wr[7:4] = 4'b0000; 
+assign sdc_sector = sdc_sector_fdc;
+assign sdc_rd = { 4'b0000, sdc_rd_fdc };
+assign sdc_wr = { 4'b0000, sdc_wr_fdc };
+assign sdc_busy_fdc           = sdc_busy;
+assign sdc_done_fdc           = sdc_done;
+assign sdc_byte_in_strobe_fdc = sdc_byte_in_strobe;
 assign sdc_byte_out_data = sdc_byte_out_data_fdc;
 `endif // !`ifdef ENABLE_IDE
    
@@ -1618,12 +1654,12 @@ minimig minimig
         // sd card interface for floppy disk emulation
         .sdc_img_mounted    ( sdc_img_mounted[3:0]  ),
         .sdc_img_size       ( sdc_img_size[31:0]    ),  // length of image file
-        .sdc_rd             ( sdc_rd[3:0]           ),
-        .sdc_wr             ( sdc_wr[3:0]           ),
+        .sdc_rd             ( sdc_rd_fdc            ),
+        .sdc_wr             ( sdc_wr_fdc            ),
         .sdc_sector         ( sdc_sector_fdc        ),
-        .sdc_busy           ( sdc_busy              ),
-        .sdc_done           ( sdc_done              ),
-	.sdc_byte_in_strobe ( sdc_byte_in_strobe    ),
+        .sdc_busy           ( sdc_busy_fdc          ),
+        .sdc_done           ( sdc_done_fdc          ),
+	.sdc_byte_in_strobe ( sdc_byte_in_strobe_fdc ),
 	.sdc_byte_addr      ( sdc_byte_addr         ),
 	.sdc_byte_in_data   ( sdc_byte_in_data      ),
  	.sdc_byte_out_data  ( sdc_byte_out_data_fdc ) 
