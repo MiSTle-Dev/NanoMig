@@ -640,7 +640,7 @@ reg [7:0]  ide_spb;
 reg [15:0] ide_cylinder;
 reg [7:0]  ide_sector;
 reg [3:0]  ide_head;   
-reg [7:0]  ide_sector_cnt;
+reg [8:0]  ide_sector_cnt;   // 9 bits: a count of 0 in the task file means 256
 reg [7:0]  ide_io_size;   
    
 reg	   ide_io_done;
@@ -1045,7 +1045,11 @@ always @(posedge clk_sys, posedge reset) begin
 		   ide_io_fast  <= ide_readdata[1];
 		   ide_io_done  <= ide_readdata[0];
 		end
-		1: { ide_sector, ide_sector_cnt } <= ide_readdata;
+		1: begin
+		   ide_sector     <= ide_readdata[15:8];
+		   // ATA: a sector count of 0 means 256 sectors
+		   ide_sector_cnt <= { ide_readdata[7:0] == 8'd0, ide_readdata[7:0] };
+		end
 		2: ide_cylinder <= ide_readdata;
 		// unused 3: { ide_sector[15:8], ide_sector_cnt[15:8] } <= ide_readdata;
 		// unused 4: ide_cylinder[31:16] <= ide_readdata;
@@ -1276,7 +1280,7 @@ wire [4:0] ide_address = { 1'b0,                                // only support 
 // data for "set register"
 wire [15:0] ide_set_register_data =
      (ide_exec_cnt[4:1] == 4'd0)?{ide_error, ide_io_size}:             // error, io size
-     (ide_exec_cnt[4:1] == 4'd1)?{ide_sector, ide_sector_cnt}:         // sector, sector_count
+     (ide_exec_cnt[4:1] == 4'd1)?{ide_sector, ide_sector_cnt[7:0]}:    // sector, sector_count
      (ide_exec_cnt[4:1] == 4'd2)?ide_cylinder:                         // cylinder
      (ide_exec_cnt[4:1] == 4'd3)?16'h0000:                             // sector hi, sector_count hi
      (ide_exec_cnt[4:1] == 4'd4)?16'h0000:                             // cylinder high
