@@ -1395,10 +1395,12 @@ wire ide_write = (!ide_exec_cnt[0] && (
      (ide_exec == IDE_EXEC_SET_REGS) || 
      (ide_exec == IDE_EXEC_SEND_IDENTIFY))
 
-     // the address toggles one time _after_ all payload has received
-     // this is happening in the write sector state before the next setcor is being read
-     ||((ide_exec == IDE_EXEC_WRITE_SECTOR) && sdc_addr_toggle && !sd_fdc)
-     ||((ide_exec == IDE_EXEC_RECV_PAYLOAD) && sdc_addr_toggle && !sd_fdc)
+     // the sd card takes the next word of a sector it writes each time its
+     // byte address becomes odd. That address also runs for the MCU's own
+     // card accesses (e.g. FTP, image handling): words are only taken while
+     // the card is busy for the IDE, or they would be lost for the sector.
+     ||((ide_exec == IDE_EXEC_WRITE_SECTOR) && sdc_addr_toggle && sdc_busy_ide)
+     ||((ide_exec == IDE_EXEC_RECV_PAYLOAD) && sdc_addr_toggle && sdc_busy_ide)
 
      // forward the word every second byte received from the sd card
      ||((ide_exec == IDE_EXEC_SEND_PAYLOAD) && sdc_byte_in_strobe_ide && sdc_byte_addr[0]));
