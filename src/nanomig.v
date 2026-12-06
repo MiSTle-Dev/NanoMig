@@ -865,8 +865,8 @@ always @(posedge clk_sys, posedge reset) begin
 	   if(ide_request[2:0] == 3'b101) begin
 	      // check if it's a read or write in progress
 
-	      if ( ide_cmd == 8'hc4 ) begin
-		 // read multiple command: jump right to next read
+	      if ( ide_cmd == 8'hc4 || ide_cmd[7:4] == 4'h2 ) begin
+		 // read multiple or read sectors: jump right to next read
 		 ide_exec <= IDE_EXEC_READ_SECTOR;
 		 ide_exec_cnt <= 9'd0;
 
