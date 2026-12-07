@@ -52,6 +52,7 @@ module hdmi
     output reg osd_frame_request,
 
     input wire        pal_mode,    // 1 for pal timing
+
     // Native scan timing from Agnus: HTOTAL, VTOTAL, H offset in CCKs, V offset in lines.
     input wire [31:0] native_timing,
     input wire        long_frame,  // 1 if the field has an extra line

@@ -1013,7 +1013,7 @@ hdmi #(
   .tmds          ( TMDS[2:0] ),
 
   .pal_mode      ( display_pal ),
-  .native_timing(native_timing),
+  .native_timing ( native_timing ),
   .long_frame    ( long_frame ),
   .screen_mode   ( osd_video_screen ),
   .interlace     ( interlace ),
