@@ -503,6 +503,7 @@ sysctrl #(
 wire hs, vs;
 reg hs_n, vs_n;
 wire display_pal, long_frame, interlace;
+wire [31:0] native_timing;
 wire [3:0] red;
 wire [3:0] green;
 wire [3:0] blue;
@@ -668,6 +669,7 @@ nanomig nanomig
  .hs(hs), // horizontal sync
  .vs(vs), // vertical sync
  .display_pal(display_pal),
+ .native_timing(native_timing),
  .long_frame(long_frame),
  .interlace(interlace),
  .r(red),
@@ -1069,6 +1071,7 @@ hdmi #(
   .tmds(TMDS[5:0]),
 
   .pal_mode(display_pal),
+  .native_timing(native_timing),
   .long_frame(long_frame),
   .screen_mode(osd_video_screen),
   .interlace(interlace),

@@ -77,6 +77,7 @@ module agnus
 	output        lace,
 	output wire   long_frame,
 	output wire   display_pal,
+	output wire [31:0] native_timing,
 	output        hblank,          // video blanking
 	output        vblank,          // video blanking
 	output        hde,             // video horizontal data enable
@@ -484,6 +485,7 @@ agnus_beamcounter  bc1
 	.lace(lace),
 	.long_frame(long_frame),
 	.display_pal(display_pal),
+	.native_timing(native_timing),
 	.hblank(hblank),
 	.vblank(vblank),
 	.vbl(vbl),

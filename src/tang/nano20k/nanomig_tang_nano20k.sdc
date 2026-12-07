@@ -35,7 +35,8 @@ set_false_path -from [get_cells {sysctrl/system_volume*}]
 // enables, so these are multi cycle paths on the 28MHz clock.
 set_multicycle_path -from [get_regs {*PAULA1/pf1/dsklen*}] -to [get_regs {*AGNUS1/bl1/*}] -setup -end 4
 set_multicycle_path -from [get_regs {*PAULA1/pf1/dsklen*}] -to [get_regs {*AGNUS1/bl1/*}] -hold -end 3
-create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_pins {amigaclks/tmdsclk_inst/CLKOUT}] -add
+create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_pins {amigaclks/tmdsclk_inst/CLKOUT}]
+create_generated_clock -name clk_hdmi_pixel -source [get_pins {amigaclks/tmdsclk_inst/CLKOUT}] -master_clock clk_hdmi -divide_by 5 [get_pins {amigaclks/clkdiv_inst/CLKOUT}]
 
 // The hdmi audio sample words cross from the 48kHz audio clock into the pixel
 // clock domain through a toggle handshake: the data is written a full audio

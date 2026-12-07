@@ -51,8 +51,10 @@ module hdmi
     output reg osd_pixel_request,
     output reg osd_frame_request,
 
-    input logic       pal_mode,    // 1 for pal timing
-    input logic       long_frame,  // 1 if short frame has been detected
+    input wire        pal_mode,    // 1 for pal timing
+    // Native scan timing from Agnus: HTOTAL, VTOTAL, H offset in CCKs, V offset in lines.
+    input wire [31:0] native_timing,
+    input wire        long_frame,  // 1 if the field has an extra line
     input logic       interlace,   // 1 if interlace has been detected
     input logic [1:0] screen_mode, // 1 for overscan, 2 for wide, other default
 
@@ -73,17 +75,20 @@ module hdmi
 
 localparam int NUM_CHANNELS = 3;
 
-localparam [9:0] NATIVE_FRAME_WIDTH = 10'd908;
+localparam [10:0] NATIVE_FRAME_WIDTH = 11'd908;
 localparam [9:0] NATIVE_SCREEN_WIDTH = 10'd720;
 
 localparam [9:0] NATIVE_FRAME_HEIGHT = 10'd626;
 localparam [9:0] NATIVE_SCREEN_HEIGHT = 10'd576;
 localparam [9:0] NTSC_SCREEN_HEIGHT = 10'd480;
+// AGA no-flicker overscan heights from the Amiga Workbench monitor tables.
+localparam [9:0] DBLPAL_SCREEN_HEIGHT = 10'd550;
+localparam [9:0] DBLNTSC_SCREEN_HEIGHT = 10'd454;
 
 logic hsync;
 logic vsync;
 
-logic [1:0] invert;
+localparam [1:0] invert = 2'b11;
 
 logic [7:0] cea_pal    = 8'd17; // 720x576p @ 50Hz
 logic [7:0] cea_pal_i  = 8'd21; // 720(1440)x576i @ 50Hz
@@ -91,22 +96,28 @@ logic [7:0] cea_ntsc   = 8'd02; // 720x480p @ 59.94/60Hz
 logic [7:0] cea_ntsc_i = 8'd06; // 720(1440)x480i @ 59.94/60Hz
 
 logic [9:0] screen_width;
-logic [9:0] hsync_pulse_start;
+localparam [9:0] hsync_pulse_start = 10'd24;
 logic [9:0] hsync_pulse_size;
 
-logic [9:0] frame_height;
+logic [9:0] last_line_y;
 logic [9:0] screen_height;
-logic [9:0] vsync_pulse_start;
-logic [9:0] vsync_pulse_size;
+localparam [9:0] vsync_pulse_start = 10'd5;
+localparam [9:0] vsync_pulse_size = 10'd5;
 
 logic [7:0] video_id_code;
 
-logic [9:0] cx;
+logic [10:0] cx;
 logic  [9:0] cy;
 
-// Subtract from each fixed width before selecting the mode, so the counter
-// wrap comparison does not need a runtime subtraction after the width mux.
-wire [9:0] last_pixel_x = NATIVE_FRAME_WIDTH - 10'd1;
+// HTOTAL is inclusive and each Amiga colour clock spans eight HDMI pixels
+// in native modes. The scan-doubled raster uses the existing 908-pixel line.
+wire [7:0] native_htotal = native_timing[31:24];
+wire [9:0] native_vtotal = native_timing[23:14];
+wire [6:0] native_h_offset = native_timing[13:7];
+wire [6:0] native_v_offset = native_timing[6:0];
+wire native_scan = |native_htotal;
+wire [10:0] next_last_pixel_x = native_scan ? {native_htotal, 3'b111} : NATIVE_FRAME_WIDTH - 11'd1;
+logic [10:0] last_pixel_x;
 wire last_pixel = cx == last_pixel_x;
 
 // osd_u8g2 consumes a 256x128 bitmap with four pixels of leading border
@@ -117,9 +128,10 @@ localparam [ 9:0] OSD_TOP = (NTSC_SCREEN_HEIGHT - 10'd128) / 2 - 10'd4;
 
 // Request the next raster pixel so the OSD can read its bitmap on the edge
 // that qualifies video_data_period, one cycle before HDMI samples RGB.
-wire [9:0] osd_request_left = (screen_width - 10'd256) / 2 - 10'd5;
-wire osd_window = cx >= osd_request_left && cx < osd_request_left + OSD_WINDOW_WIDTH &&
-                  cy >= OSD_TOP && cy < OSD_TOP + OSD_WINDOW_HEIGHT;
+wire [10:0] osd_request_left = {2'b00, screen_width[9:1]} - 11'd133;
+wire [9:0] osd_top;
+wire osd_window = cx >= osd_request_left && cx < osd_request_left + {1'b0, OSD_WINDOW_WIDTH} &&
+                  cy >= osd_top && cy < osd_top + OSD_WINDOW_HEIGHT;
 
 always @(posedge clk_pixel, posedge reset) begin
     if (reset)
@@ -130,41 +142,60 @@ always @(posedge clk_pixel, posedge reset) begin
     else
     begin
         osd_pixel_request <= osd_window;
-        osd_frame_request <= cx == osd_request_left && cy == OSD_TOP;
+        osd_frame_request <= cx == osd_request_left && cy == osd_top;
     end
 end
 
 logic vsync_in_d;
 logic hsync_in_d;
 
-logic [7:0] offset_x_r;
+logic [9:0] offset_x_r;
+logic [9:0] next_screen_width;
+logic [9:0] next_hsync_pulse_size;
+logic [6:0] native_crop;
+wire [6:0] native_x = native_h_offset >= native_crop ? native_h_offset - native_crop : 7'd0;
 logic [6:0] offset_y_r;
 
 logic sync_done;
+wire raster_commit = (offset_x_r == 0) && (offset_y_r == 0) && !sync_done;
 
-wire  [2:0] video_mode = {pal_mode, long_frame || interlace, interlace};
-logic [2:0] video_mode_d;
+wire  [3:0] video_mode = {native_scan, pal_mode, long_frame || interlace, interlace};
+logic [3:0] video_mode_d;
+assign osd_top = !video_mode_d[3] ? OSD_TOP :
+                 screen_height[9] ? (DBLPAL_SCREEN_HEIGHT - 10'd128) / 2 - 10'd4 :
+                                    (DBLNTSC_SCREEN_HEIGHT - 10'd128) / 2 - 10'd4;
 
 logic [1:0] screen_mode_d;
 
 logic video_mode_changed;
 
 always_comb begin
-    hsync = invert[0] ^ (cx >= screen_width + hsync_pulse_start && cx < screen_width + hsync_pulse_start + hsync_pulse_size);
+    hsync = invert[0] ^ (cx >= {1'b0, screen_width + hsync_pulse_start} && cx < {1'b0, screen_width + hsync_pulse_start + hsync_pulse_size});
     // Vsync pulses begin and end at the start of hsync in all modes.
     if (cy == screen_height + vsync_pulse_start - 1)
-        vsync = invert[1] ^ (cx >= screen_width + hsync_pulse_start);
+        vsync = invert[1] ^ (cx >= {1'b0, screen_width + hsync_pulse_start});
     else if (cy == screen_height + vsync_pulse_start + vsync_pulse_size - 1)
-        vsync = invert[1] ^ (cx < screen_width + hsync_pulse_start);
+        vsync = invert[1] ^ (cx < {1'b0, screen_width + hsync_pulse_start});
     else
         vsync = invert[1] ^ (cy >= screen_height + vsync_pulse_start && cy < screen_height + vsync_pulse_start + vsync_pulse_size);
 end
 
 always_comb begin
-    invert = 2'b11;
-    hsync_pulse_start = 10'd24;
-    vsync_pulse_start = 10'd5;
-    vsync_pulse_size = 10'd5;
+    next_screen_width = NATIVE_SCREEN_WIDTH;
+    next_hsync_pulse_size = 10'd72;
+    native_crop = 7'd0;
+    case (screen_mode)
+        2'b01: begin
+            next_screen_width = 10'd768;
+            native_crop = 7'd3;
+        end
+        2'b10: begin
+            next_screen_width = 10'd832;
+            next_hsync_pulse_size = 10'd48;
+            native_crop = 7'd7;
+        end
+        default: begin end
+    endcase
 end
 
 // Mode-dependent reset values are sampled synchronously. The clock controller
@@ -176,23 +207,10 @@ always_ff @(posedge clk_pixel) begin
         hsync_pulse_size <= 10'd72;
         screen_mode_d <= screen_mode;
     end
-    else if (offset_x_r == 0 && offset_y_r == 0 && !sync_done)
+    else if (raster_commit)
     begin
-        case (screen_mode)
-            default: begin
-                screen_width <= NATIVE_SCREEN_WIDTH;
-                hsync_pulse_size <= 10'd72;
-            end
-            2'b01: begin
-                screen_width <= 10'd768;
-                hsync_pulse_size <= 10'd72;
-            end
-            2'b10: begin
-                screen_width <= 10'd832;
-                hsync_pulse_size <= 10'd48;
-            end
-        endcase
-
+        screen_width <= next_screen_width;
+        hsync_pulse_size <= next_hsync_pulse_size;
         screen_mode_d <= screen_mode;
     end
 end
@@ -210,7 +228,7 @@ end
 always_ff @(posedge clk_pixel) begin
     if (reset)
     begin
-        cx <= 10'd0;
+        cx <= 11'd0;
         cy <= 10'd0;
 
         sync_done <= 0;
@@ -218,7 +236,8 @@ always_ff @(posedge clk_pixel) begin
         offset_x_r <= 0;
         offset_y_r <= 0;
 
-        frame_height <= NATIVE_FRAME_HEIGHT;
+        last_pixel_x <= NATIVE_FRAME_WIDTH - 11'd1;
+        last_line_y <= NATIVE_FRAME_HEIGHT - 10'd1;
         screen_height <= NATIVE_SCREEN_HEIGHT;
         video_id_code <= cea_pal;
 
@@ -226,65 +245,71 @@ always_ff @(posedge clk_pixel) begin
     end
     else
     begin
-        cx <= last_pixel ? 10'd0 : cx + 1'b1;
-        cy <= last_pixel ? cy == frame_height-1'b1 ? 10'd0 : cy + 1'b1 : cy;
+        cx <= last_pixel ? 11'd0 : cx + 1'b1;
+        if (last_pixel)
+            cy <= cy == last_line_y ? 10'd0 : cy + 1'b1;
 
         offset_x_r <= offset_x_r - 1;
 
         if (!hsync_in && hsync_in_d)
         begin
-            offset_x_r <= offset_x;
+            offset_x_r <= native_scan ? {native_x, 3'b000} : {2'b00, offset_x};
             offset_y_r <= offset_y_r - 1;
 
             if (!vsync_in && vsync_in_d)
             begin
-                offset_y_r <= offset_y;
+                offset_y_r <= native_scan ? native_v_offset : offset_y;
                 sync_done <= 0;
             end
         end
 
-        if (offset_x_r == 0 && offset_y_r == 0 && !sync_done)
+        if (raster_commit)
         begin
-            cx <= 10'd0;
+            cx <= 11'd0;
             cy <= 10'd0;
 
             sync_done <= 1;
 
-            // timing here is based on video_analyzer.v from MiSTle project
-            casez ({pal_mode, long_frame, interlace})
+            last_pixel_x <= next_last_pixel_x;
+
+            if (native_scan) begin
+                last_line_y <= native_vtotal + {9'd0, long_frame};
+                screen_height <= native_vtotal[9] ? DBLPAL_SCREEN_HEIGHT : DBLNTSC_SCREEN_HEIGHT;
+                video_id_code <= 8'd0; // Custom raster with no CTA VIC.
+            end else casez ({pal_mode, long_frame, interlace})
                 3'b110: begin
-                    frame_height <= 10'd626;
+                    last_line_y <= 10'd626 - 10'd1;
                     screen_height <= 10'd576;
                     video_id_code <= cea_pal;
                 end
                 3'b100: begin
-                    frame_height <= 10'd624;
+                    last_line_y <= 10'd624 - 10'd1;
                     screen_height <= 10'd576;
                     video_id_code <= cea_pal;
                 end
                 3'b1z1: begin
-                    frame_height <= 10'd625;
+                    last_line_y <= 10'd625 - 10'd1;
                     screen_height <= 10'd576;
                     video_id_code <= cea_pal_i;
                 end
                 3'b010: begin
-                    frame_height <= 10'd526;
+                    last_line_y <= 10'd526 - 10'd1;
                     screen_height <= NTSC_SCREEN_HEIGHT;
                     video_id_code <= cea_ntsc;
                 end
                 3'b000: begin
-                    frame_height <= 10'd524;
+                    last_line_y <= 10'd524 - 10'd1;
                     screen_height <= NTSC_SCREEN_HEIGHT;
                     video_id_code <= cea_ntsc;
                 end
                 3'b0z1: begin
-                    frame_height <= 10'd525;
+                    last_line_y <= 10'd525 - 10'd1;
                     screen_height <= NTSC_SCREEN_HEIGHT;
                     video_id_code <= cea_ntsc_i;
                 end
             endcase
 
-            video_mode_d <= {pal_mode, long_frame || interlace, interlace};
+            video_mode_d <= video_mode;
         end
 
     end
@@ -295,7 +320,7 @@ always_ff @(posedge clk_pixel, posedge reset) begin
     begin
         video_mode_changed <= 0;
     end
-    else if (offset_x_r == 0 && offset_y_r == 0 && !sync_done)
+    else if (raster_commit)
     begin
         video_mode_changed <= (video_mode != video_mode_d) || (screen_mode != screen_mode_d);
     end
@@ -308,7 +333,7 @@ begin
     if (reset)
         video_data_period <= 0;
     else
-        video_data_period <= cx < screen_width && cy < screen_height;
+        video_data_period <= cx < {1'b0, screen_width} && cy < screen_height;
 end
 
 logic [2:0] mode = 3'd1;
@@ -322,9 +347,8 @@ generate
         logic video_guard = 1;
         logic video_preamble = 0;
 
-        wire [9:0] video_guard_start = NATIVE_FRAME_WIDTH - 10'd2;
-        wire [9:0] video_preamble_start = NATIVE_FRAME_WIDTH - 10'd10;
-        wire [9:0] frame_width = NATIVE_FRAME_WIDTH;
+        wire [10:0] video_guard_start = last_pixel_x - 11'd1;
+        wire [10:0] video_preamble_start = last_pixel_x - 11'd9;
 
         always_ff @(posedge clk_pixel, posedge reset)
         begin
@@ -335,40 +359,19 @@ generate
             end
             else
             begin
-                video_guard <= cx >= video_guard_start && cx < frame_width && (cy == frame_height - 1 || cy < screen_height - 1 /* no VG at end of last line */);
-                video_preamble <= cx >= video_preamble_start && cx < video_guard_start && (cy == frame_height - 1 || cy < screen_height - 1 /* no VP at end of last line */);
+                video_guard <= cx >= video_guard_start && (cy == last_line_y || cy < screen_height - 1 /* no VG at end of last line */);
+                video_preamble <= cx >= video_preamble_start && cx < video_guard_start && (cy == last_line_y || cy < screen_height - 1 /* no VP at end of last line */);
             end
         end
 
-        // See Section 5.2.3.1
-        int max_num_packets_alongside;
-        logic [4:0] num_packets_alongside;
-        always_comb
-        begin
-            // quantize values for max_num_packets_alongside based on the template:
-            // max_num_packets_alongside = (frame_width - screen_width  /* VD period */ - 2 /* V guard */ - 8 /* V preamble */ - 4 /* Min V control period */ - 2 /* DI trailing guard */ - 2 /* DI leading guard */ - 8 /* DI premable */ - 4 /* Min DI control period */) / 32;
-            case (screen_mode)
-                default: begin
-	                max_num_packets_alongside = (NATIVE_FRAME_WIDTH - 720 /* VD period */ - 2 /* V guard */ - 8 /* V preamble */ - 4 /* Min V control period */ - 2 /* DI trailing guard */ - 2 /* DI leading guard */ - 8 /* DI premable */ - 4 /* Min DI control period */) / 32;
-                end
-                2'b01: begin
-	                max_num_packets_alongside = (NATIVE_FRAME_WIDTH - 768 /* VD period */ - 2 /* V guard */ - 8 /* V preamble */ - 4 /* Min V control period */ - 2 /* DI trailing guard */ - 2 /* DI leading guard */ - 8 /* DI premable */ - 4 /* Min DI control period */) / 32;
-                end
-                2'b10: begin
-	                max_num_packets_alongside = (NATIVE_FRAME_WIDTH - 832 /* VD period */ - 2 /* V guard */ - 8 /* V preamble */ - 4 /* Min V control period */ - 2 /* DI trailing guard */ - 2 /* DI leading guard */ - 8 /* DI premable */ - 4 /* Min DI control period */) / 32;
-                end
-            endcase
-
-            if (max_num_packets_alongside > 18)
-                num_packets_alongside = 5'd18;
-            else
-                num_packets_alongside = 5'(max_num_packets_alongside);
-        end
-
-        logic data_island_period_instantaneous;
-        assign data_island_period_instantaneous = num_packets_alongside > 0 && cx >= screen_width + 14 && cx < screen_width + 14 + num_packets_alongside * 32;
-        logic packet_enable;
-        assign packet_enable = data_island_period_instantaneous && 5'(cx + screen_width + 18) == 5'd0;
+        // Leave 16 pixels at the end of the line for the trailing guard,
+        // control and video preamble/guard. Round down to the packet phase.
+        // All active widths are multiples of 16, so that phase is 14 or 30.
+        wire [10:0] data_island_start = {1'b0, screen_width} + 11'd14;
+        wire [10:0] packet_limit = last_pixel_x - (screen_width[4] ? 11'd45 : 11'd29);
+        wire [10:0] data_island_end = {packet_limit[10:5], data_island_start[4:0]};
+        wire data_island_period_instantaneous = cx >= data_island_start && cx < data_island_end;
+        wire packet_enable = data_island_period_instantaneous && cx[4:0] == data_island_start[4:0];
 
         logic data_island_guard = 0;
         logic data_island_preamble = 0;
@@ -383,11 +386,9 @@ generate
             end
             else
             begin
-                data_island_guard <= num_packets_alongside > 0 && (
-                    (cx >= screen_width + 12 && cx < screen_width + 14) /* leading guard */ ||
-                    (cx >= screen_width + 14 + num_packets_alongside * 32 && cx < screen_width + 14 + num_packets_alongside * 32 + 2) /* trailing guard */
-                );
-                data_island_preamble <= num_packets_alongside > 0 && cx >= screen_width + 4 && cx < screen_width + 12;
+                data_island_guard <= (cx >= data_island_start - 11'd2 && cx < data_island_start) ||
+                                     (cx >= data_island_end && cx < data_island_end + 11'd2);
+                data_island_preamble <= cx >= data_island_start - 11'd10 && cx < data_island_start - 11'd2;
                 data_island_period <= data_island_period_instantaneous;
             end
         end
@@ -396,7 +397,7 @@ generate
         logic [23:0] header;
         logic [55:0] sub [3:0];
         logic video_field_end;
-        assign video_field_end = cx == screen_width - 1'b1 && cy == screen_height - 1'b1;
+        assign video_field_end = cx == {1'b0, screen_width} - 11'd1 && cy == screen_height - 1'b1;
         logic [4:0] packet_pixel_counter;
 
         packet_picker #(
