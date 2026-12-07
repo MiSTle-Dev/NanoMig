@@ -18,6 +18,7 @@
 `define DENISE_EBR
 `define DISABLE_TG68K_010
 `define ENABLE_TG68K_MENU_NO_010
+`define CHIPRAM_CACHE
 `define ENABLE_LCD
 `define LCD_R 5
 `define LCD_G 6

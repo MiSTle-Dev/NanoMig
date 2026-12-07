@@ -97,6 +97,8 @@
 	<listentry label="Kick" value="2"/>
 	<listentry label="Both" value="3"/>
       </list>
+      <!--END-->
+      <!--IS TURBO_DATA -->
       <list label="Turbo data:" id="U" default="0">
 	<listentry label="Disabled" value="0"/>
 	<listentry label="Enabled" value="1"/>

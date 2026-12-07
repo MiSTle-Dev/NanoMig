@@ -310,7 +310,7 @@ if {$dev eq "nano20k"} {
 	set defines [lsearch -inline -all -not -exact $defines "ENABLE_FX68K"]
 	
 	lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "ENABLE_TURBO"
-	lappend defines "NO_WS2812" "DENISE_EBR" "DISABLE_TG68K_010" "ENABLE_TG68K_MENU_NO_010"
+	lappend defines "NO_WS2812" "DENISE_EBR" "DISABLE_TG68K_010" "ENABLE_TG68K_MENU_NO_010" "CHIPRAM_CACHE"
 
 	# once tg68k is enabled add its timing constraints
 	lappend sdc tang/nano20k/nanomig_tg68k.sdc
@@ -428,6 +428,7 @@ if {$dev eq "nano20k"} {
     lappend defines "SDRAM_DATA_WIDTH 16"
     lappend defines "SDRAM_RAS_WIDTH 13"
     lappend defines "SDRAM_CAS_WIDTH 9"
+    lappend defines "SDRAM_SYNC_DELAY 2"
     lappend defines "ENABLE_FASTMEM_8MB"
     
     # there's no internal bl616 on this board
@@ -455,7 +456,7 @@ if {$dev eq "nano20k"} {
 	set defines [lsearch -inline -all -not -exact $defines "ENABLE_FX68K"]
 
 	lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "DENISE_EBR" "ENABLE_TURBO"
-	lappend defines "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL"
+	lappend defines "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
 
 	# once tg68k is enabled add its timing constraints
 	lappend sdc mistle/gw5a_25/nanomig_tg68k.sdc
@@ -484,6 +485,7 @@ if {$dev eq "nano20k"} {
     lappend defines "SDRAM_DATA_WIDTH 16"
     lappend defines "SDRAM_RAS_WIDTH 13"
     lappend defines "SDRAM_CAS_WIDTH 9"
+    lappend defines "SDRAM_SYNC_DELAY 2"
     
     # there's no internal bl616 on this board
     lappend defines "EXTERNAL_COMPANION"
@@ -564,7 +566,7 @@ if {$dev eq "nano20k"} {
     lappend defines "DEFAULT_FLASH_ADDR  23'h300000"
     
     lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE"
-    lappend defines "DENISE_EBR" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL"
+    lappend defines "DENISE_EBR" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
 
     # once tg68k is enabled add its timing constraints
     lappend sdc mistle/gw5a_25/nanomig_tg68k.sdc
@@ -621,7 +623,7 @@ if {$dev eq "nano20k"} {
 
     # This FPGA is big enough for fx68k + tg68k + AGA
     lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE"
-    lappend defines "DENISE_EBR" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL"
+    lappend defines "DENISE_EBR" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
 
     # once tg68k is enabled add its timing constraints
     lappend sdc mistle/gw5a_25/nanomig_tg68k.sdc
@@ -722,7 +724,7 @@ set_option_int -output_base_name nanomig_${board}
 # process the xml config
 
 # some defines set previously affect the menu and thus the
-# amiga.xml. These are built into the variable xml_options
+# amiga.xml. These are built into the variable xml_enable
 # and being read by the update_xml.tcl script
 set xml_enable [list]
 foreach define $defines {
@@ -731,6 +733,11 @@ foreach define $defines {
     if { $prefix == "ENABLE" } {
 	lappend xml_enable $rest
     }
+}
+
+# Turbo data needs chipset writes to update cached Chip RAM.
+if {"ENABLE_TURBO" in $defines && "CHIPRAM_CACHE" in $defines} {
+    lappend xml_enable "TURBO_DATA"
 }
 
 source scripts/update_xml.tcl

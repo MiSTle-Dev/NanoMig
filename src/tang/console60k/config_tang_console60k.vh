@@ -30,6 +30,7 @@
 `define ENABLE_TURBO
 `define ENABLE_RAM32
 `define ENABLE_TG68K_MENU_ALL
+`define CHIPRAM_CACHE
 `define ENABLE_PA
 `define PMOD1
 `define PMOD_HEX_DEBUG pmod1
