@@ -2,6 +2,7 @@
 // tang/nano20k/nanomig_common.sdc
 // tang/nano20k/nanomig_tg68k.sdc
 // tang/nano20k/nanomig_hdmi.sdc
+// hdmi/video_mode.sdc
 
 // 27MHz clock input
 create_clock -name clk_osc -period 37 -waveform {0 18} [get_ports {clk}] -add
@@ -55,3 +56,10 @@ create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_pins {amigaclks/tmdsc
 // unconstrained the path is only met by lucky placement, and when it is not
 // the captured sample words pick up wrong bits - audible as noisy samples.
 set_false_path -from [get_regs {*packet_picker/audio_sample_word_transfer*}] -to [get_regs {*packet_picker/audio_sample_word_buffer*}]
+// Agnus supplies PAL/NTSC, the long-field flag, and interlace to HDMI.
+set_false_path -from [get_regs {*minimig/AGNUS1/bc1/display_pal*}] -to [get_regs {hdmi/*}]
+set_false_path -from [get_regs {*minimig/AGNUS1/bc1/long_frame*}] -to [get_regs {hdmi/*}]
+set_false_path -from [get_regs {*minimig/AGNUS1/bc1/lace*}] -to [get_regs {hdmi/*}]
+
+// The companion controller supplies the HDMI screen mode.
+set_false_path -from [get_regs {sysctrl/system_video_screen*}] -to [get_regs {hdmi/*}]

@@ -69,7 +69,6 @@
        <File path="../fx68k/fx68k.sv" type="file.verilog" enable="1"/>
        <File path="../fx68k/fx68kAlu.sv" type="file.verilog" enable="1"/>
        <File path="../fx68k/uaddrPla.sv" type="file.verilog" enable="1"/>
-       <File path="../misc/video_analyzer.v" type="file.verilog" enable="1"/>
        <File path="../hdmi/audio_clock_regeneration_packet.sv" type="file.verilog" enable="1"/>
        <File path="../hdmi/audio_info_frame.sv" type="file.verilog" enable="1"/>
        <File path="../hdmi/audio_sample_packet.sv" type="file.verilog" enable="1"/>

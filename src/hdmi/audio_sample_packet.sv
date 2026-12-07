@@ -54,7 +54,6 @@ module audio_sample_packet
     // See IEC 60958-3 Section 6. 0 indicates that no user data is being sent
     input logic [1:0] user_data_bit [3:0],
     input logic [23:0] audio_sample_word [3:0] [1:0],
-    input logic [3:0] audio_sample_word_present,
     output logic [23:0] header,
     output logic [55:0] sub [3:0]
 );
@@ -87,21 +86,14 @@ generate
             else
                 aligned_frame_counter[i] = 8'(frame_counter + i);
         end
-        assign header[23 - (3-i)] = aligned_frame_counter[i] == 8'd0 && audio_sample_word_present[i];
-        assign header[11 - (3-i)] = audio_sample_word_present[i];
+        assign header[23 - (3-i)] = aligned_frame_counter[i] == 8'd0;
+        assign header[11 - (3-i)] = 1'b1;
         assign parity_bit[i][0] = ^{channel_status_left[aligned_frame_counter[i]], user_data_bit[i][0], valid_bit[i][0], audio_sample_word[i][0]};
         assign parity_bit[i][1] = ^{channel_status_right[aligned_frame_counter[i]], user_data_bit[i][1], valid_bit[i][1], audio_sample_word[i][1]};
         // See HDMI 1.4a Table 5-13: Audio Sample Subpacket.
         always_comb
         begin
-            if (audio_sample_word_present[i])
-                sub[i] = {{parity_bit[i][1], channel_status_right[aligned_frame_counter[i]], user_data_bit[i][1], valid_bit[i][1], parity_bit[i][0], channel_status_left[aligned_frame_counter[i]], user_data_bit[i][0], valid_bit[i][0]}, audio_sample_word[i][1], audio_sample_word[i][0]};
-            else
-            `ifdef MODEL_TECH
-                sub[i] = 56'd0;
-            `else
-                sub[i] = 56'dx;
-            `endif
+            sub[i] = {{parity_bit[i][1], channel_status_right[aligned_frame_counter[i]], user_data_bit[i][1], valid_bit[i][1], parity_bit[i][0], channel_status_left[aligned_frame_counter[i]], user_data_bit[i][0], valid_bit[i][0]}, audio_sample_word[i][1], audio_sample_word[i][0]};
         end
     end
 endgenerate

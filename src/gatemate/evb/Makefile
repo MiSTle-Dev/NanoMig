@@ -29,7 +29,7 @@ VERILOG_FILES = $(BOARD).vh top.sv
 HDMI_FILES = audio_clock_regeneration_packet.sv audio_info_frame.sv audio_sample_packet.sv auxiliary_video_information_info_frame.sv hdmi.sv packet_assembler.sv packet_picker.sv serializer.sv source_product_description_info_frame.sv tmds_channel.sv
 VERILOG_FILES += $(HDMI_FILES:%=../../hdmi/%)
 
-MISC_FILES = amiga_keymap.v flash_dspi.v hid.v mcu_spi.v osd_u8g2.v sd_card.v sdcmd_ctrl.v sdram.sv sd_rw.v sysctrl.v video_analyzer.v
+MISC_FILES = amiga_keymap.v flash_dspi.v hid.v mcu_spi.v osd_u8g2.v sd_card.v sdcmd_ctrl.v sdram.sv sd_rw.v sysctrl.v
 VERILOG_FILES += $(MISC_FILES:%=../../misc/%)
 
 FX68K_FILES += fx68k.sv fx68kAlu.sv uaddrPla.sv

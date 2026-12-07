@@ -65,7 +65,6 @@
        <File path="../fx68k/fx68k.sv" type="file.verilog" enable="1"/>
        <File path="../fx68k/fx68kAlu.sv" type="file.verilog" enable="1"/>
        <File path="../fx68k/uaddrPla.sv" type="file.verilog" enable="1"/>
-       <File path="../misc/video_analyzer.v" type="file.verilog" enable="1"/>
        <File path="../misc/ws2812.v" type="file.verilog" enable="1"/>
        <File path="../misc/mcu_spi.v" type="file.verilog" enable="1"/>
        <File path="../misc/sysctrl.v" type="file.verilog" enable="1"/>

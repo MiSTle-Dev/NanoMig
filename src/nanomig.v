@@ -26,6 +26,9 @@ module nanomig (
    output [3:0]	 r,
    output [3:0]	 g,
    output [3:0]	 b,
+   output wire   display_pal,
+   output wire   long_frame,
+   output wire   interlace,
 
    input [7:0]	 memory_config,
    input [2:0]	 fastram_config,
@@ -1580,7 +1583,9 @@ minimig minimig
 	._vsync       (vs_in            ), // vertical sync
 	._csync       (                 ), // composite sync
 	.field1       (                 ),
-	.lace         (                 ),
+	.lace         (interlace        ),
+	.long_frame   (long_frame       ),
+	.display_pal  (display_pal      ),
 	.red          (red              ), // red
 	.green        (green            ), // green
 	.blue         (blue             ), // blue

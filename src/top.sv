@@ -203,6 +203,7 @@ assign leds = led[`LEDS-1:0];
    
 wire clk_pixel_x5;   
 wire pll_lock;   
+wire video_locked;
 wire clk_28m;
 wire clk_85m;
 wire clk_85m_shifted;
@@ -218,7 +219,7 @@ amigaclks amigaclks (
 	.vidmode(1'b1),
 	.clk_tmds(clk_pixel_x5),
 	.clk_pixel(clk_pixel),
-	.video_locked()
+	.video_locked(video_locked)
 );
 
 wire rst_28m, rst_28m_n;
@@ -789,18 +790,52 @@ sysctrl #(
         .leds(),
         .color(ws2812_color)
 );
-   
+
 // digital 12 bit video
-wire hs_n, vs_n;
+wire display_pal, long_frame, interlace;
+
 wire [3:0] red;
 wire [3:0] green;
 wire [3:0] blue;
-   
+
 wire [5:0] video_red;
 wire [5:0] video_green;
-wire [5:0] video_blue;   
+wire [5:0] video_blue;
+
+wire hs, vs;
+reg hs_n, vs_n;
+
+reg [11:0] osd_rgb;
+
+`ifdef ENABLE_HDMI
+wire hdmi_reset_request = !pll_lock || !video_locked;
+(* ASYNC_REG = "TRUE" *) reg [1:0] hdmi_reset_sync = 2'b11;
+
+always @(posedge clk_pixel or posedge hdmi_reset_request) begin
+    if (hdmi_reset_request) hdmi_reset_sync <= 2'b11;
+    else hdmi_reset_sync <= {hdmi_reset_sync[0], 1'b0};
+end
+
+wire osd_pixel_request;
+wire osd_frame_request;
+
+// Launch the native RGB and hsync / vsync half a chipset cycle before its next rising edge.
+always @(negedge clk_28m) begin
+    osd_rgb <= {red, green, blue};
+    hs_n    <= hs;
+    vs_n    <= vs;
+end
 
 osd_u8g2 osd_u8g2 (
+        .pixel_clk(clk_pixel),
+        .pixel_reset(hdmi_reset_sync[1]),
+        .pixel_request(osd_pixel_request),
+        .frame_request(osd_frame_request),
+
+        .r_in({osd_rgb[11:8], 2'b00}),
+        .g_in({osd_rgb[7:4],  2'b00}),
+        .b_in({osd_rgb[3:0],  2'b00}),
+
         .clk(clk_28m),
         .reset(rst_28m),
 
@@ -808,17 +843,39 @@ osd_u8g2 osd_u8g2 (
         .data_in_start(mcu_start),
         .data_in(mcu_data_out),
 
+        .r_out(video_red),
+        .g_out(video_green),
+        .b_out(video_blue)
+);
+
+`else
+// Pass-through for LCD-variant which uses same clock for video output
+always @(*) begin
+    osd_rgb = {red, green, blue};
+    hs_n    = hs;
+    vs_n    = vs;
+end
+
+osd_u8g2_lcd osd_u8g2 (
         .hs(hs_n),
         .vs(vs_n),
 
-        .r_in({red,   2'b00}),
-        .g_in({green, 2'b00}),
-        .b_in({blue,  2'b00}),
+        .r_in({osd_rgb[11:8], 2'b00}),
+        .g_in({osd_rgb[7:4],  2'b00}),
+        .b_in({osd_rgb[3:0],  2'b00}),
+
+        .clk(clk_28m),
+        .reset(rst_28m),
+
+        .data_in_strobe(mcu_osd_strobe),
+        .data_in_start(mcu_start),
+        .data_in(mcu_data_out),
 
         .r_out(video_red),
         .g_out(video_green),
         .b_out(video_blue)
-);   
+);
+`endif
 
 /* ---------------------- Minimig chipset ----------------------- */
 
@@ -952,8 +1009,11 @@ nanomig nanomig
 `endif
 
  // video
- .hs(hs_n), // horizontal sync
- .vs(vs_n), // vertical sync
+ .hs(hs), // horizontal sync
+ .vs(vs), // vertical sync
+ .display_pal(display_pal),
+ .long_frame(long_frame),
+ .interlace(interlace),
  .r(red),
  .g(green),
  .b(blue),
@@ -1329,22 +1389,15 @@ flash (
 );
 
 /* -------------------- video and audio -------------------- */
-wire vreset, vpal, interlace, short_frame;
-
-video_analyzer video_analyzer (
-    .clk         ( clk_28m   ),
-    .hs          ( hs_n      ),
-    .vs          ( vs_n      ),
-    .pal         ( vpal      ),
-    .short_frame ( short_frame ),
-    .screen      ( osd_video_screen ),
-    .interlace   ( interlace ),
-    .vreset      ( vreset    )
-);
 
 `ifdef ENABLE_HDMI
 /* -------------------- HDMI video and audio -------------------- */
-   
+
+wire [7:0] hdmi_offset_x = (osd_video_screen == 2'd2) ? 8'd106 :
+                           (osd_video_screen == 2'd1) ? 8'd138 : 8'd162;
+
+wire [6:0] hdmi_offset_y = 7'd46;
+
 // latch audio, so it's stable during 48khz transfer
 reg [15:0] audio_reg [2]; // 16 bit signed audio for HDMI
 
@@ -1441,25 +1494,30 @@ wire [2:0] tmds;
 wire tmds_clock;
 
 hdmi #(
+    .VIDEO_RATE(`PIXEL_CLOCK),
     .AUDIO_RATE(AUDIO_RATE),
     .AUDIO_BIT_WIDTH(16),
     .VENDOR_NAME( { "MiSTle", 16'd0} ),
     .PRODUCT_DESCRIPTION( {"Nanomig", 72'd0} )
-) hdmi(
-  .clk_pixel_x5(clk_pixel_x5),
-  .clk_pixel(clk_pixel),
-  .clk_audio(clk_audio),
-  .audio_sample_word( audio_reg ),
-  .tmds(tmds),
-  .tmds_clock(tmds_clock),
-
-  .pal_mode(vpal),
-  .short_frame ( short_frame ),
-  .screen ( osd_video_screen ),
-  .interlace(interlace),
-  .reset(vreset),    // signal to synchronize HDMI
-
-  .rgb( { video_red, 2'b00, video_green, 2'b00, video_blue, 2'b00 } )
+) hdmi (
+    .clk_pixel_x5(clk_pixel_x5),
+    .clk_pixel(clk_pixel),
+    .clk_audio(clk_audio),
+    .audio_sample_word( audio_reg ),
+    .tmds(tmds),
+    .tmds_clock(tmds_clock),
+    .pal_mode(display_pal),
+    .long_frame(long_frame),
+    .screen_mode(osd_video_screen),
+    .interlace(interlace),
+    .hsync_in(hs_n),
+    .vsync_in(vs_n),
+    .offset_x(hdmi_offset_x),
+    .offset_y(hdmi_offset_y),
+    .reset(hdmi_reset_sync[1]),
+    .osd_pixel_request(osd_pixel_request),
+    .osd_frame_request(osd_frame_request),
+    .rgb( { video_red, 2'b00, video_green, 2'b00, video_blue, 2'b00 } )
 );
 
 // differential output
@@ -1525,10 +1583,9 @@ always @(posedge clk_pixel) begin
    // rising edge/end of hsync
    if(hs_n && !last_hs_n) begin
       hcnt <= 10'd980;
-
       last_vs_n <= vs_n;   
       if(vs_n && !last_vs_n) begin
-         vcnt <= 10'd946 - { {2{osd_lcd_v_pos[7]}}, osd_lcd_v_pos };
+        vcnt <= 10'd946 - { {2{osd_lcd_v_pos[7]}}, osd_lcd_v_pos };
       end else
         vcnt <= vcnt + 10'd1;    
    end else

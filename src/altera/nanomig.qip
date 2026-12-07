@@ -81,7 +81,6 @@ set_global_assignment -name VERILOG_FILE ../sd_card.v
 set_global_assignment -name VERILOG_FILE misc/sdcmd_ctrl.v
 set_global_assignment -name VERILOG_FILE misc/sd_rw.v
 set_global_assignment -name VERILOG_FILE misc/amiga_keymap.v
-set_global_assignment -name VERILOG_FILE misc/video_analyzer.v
 set_global_assignment -name VERILOG_FILE misc/rst_sync.v
 set_global_assignment -name QIP_FILE ../rtl/amiga_pll.qip
 #set_global_assignment -name SYSTEMVERILOG_FILE misc/sdram.sv
