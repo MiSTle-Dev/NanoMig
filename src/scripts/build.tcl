@@ -116,7 +116,8 @@ proc write_xml_updater { board xml_enable } {
         puts -nonewline $f " \"$str\""
     }
     puts $f "\]"
-    puts $f "scripts/update_xml.tcl"
+    puts $f "cd .."
+    puts $f "source ./scripts/update_xml.tcl"
     close $f
 }
 
@@ -466,9 +467,6 @@ if {$dev eq "nano20k"} {
     set board "mistle_gw3a_20"
     set_device_info "GW3A-LV20LQ144C1/I0" "" "GW3A-20A" "gw3a20a-010"
 
-    # remove the FX68K support to save some space
-    set defines [lsearch -inline -all -not -exact $defines "ENABLE_FX68K"]
-
     lappend defines "ENABLE_HDMI"
 
     lappend defines "PLL_NO_MDCLK"
@@ -500,7 +498,7 @@ if {$dev eq "nano20k"} {
     
     lappend defines "ENABLE_HDMI"
 
-    lappend sdc mistle/gw5a_25/nanomig_common.sdc
+    lappend sdc mistle/gw3a_20/nanomig_common.sdc
 
     set dev_path "mistle/gw3a_20"
 

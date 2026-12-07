@@ -1,4 +1,5 @@
 set config "amiga"
 set board "tang_nano20k_lcd"
 set xml_enable [list "FX68K" "FASTMEM_5_5MB" "IDE" "LCD" "PA"]
-scripts/update_xml.tcl
+cd ..
+source ./scripts/update_xml.tcl
