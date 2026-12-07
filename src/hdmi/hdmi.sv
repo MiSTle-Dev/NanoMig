@@ -77,14 +77,15 @@ module hdmi
 localparam int NUM_CHANNELS = 3;
 
 localparam [10:0] NATIVE_FRAME_WIDTH = 11'd908;
-localparam [9:0] NATIVE_SCREEN_WIDTH = 10'd720;
+localparam  [9:0] NATIVE_SCREEN_WIDTH = 10'd720;
 
 localparam [9:0] NATIVE_FRAME_HEIGHT = 10'd626;
-localparam [9:0] NATIVE_SCREEN_HEIGHT = 10'd576;
+localparam [9:0] PAL_SCREEN_HEIGHT = 10'd576;
 localparam [9:0] NTSC_SCREEN_HEIGHT = 10'd480;
+
 // AGA no-flicker overscan heights from the Amiga Workbench monitor tables.
-localparam [9:0] DBLPAL_SCREEN_HEIGHT = 10'd550;
-localparam [9:0] DBLNTSC_SCREEN_HEIGHT = 10'd454;
+localparam [9:0] DBLPAL_SCREEN_HEIGHT = 10'd576;  // Amiga generates 550 scanlines, but let's use PAL for better compatibility.
+localparam [9:0] DBLNTSC_SCREEN_HEIGHT = 10'd480; // Amiga generates 454 scanlines, but let's use NTSC for better compatibility.
 
 logic hsync;
 logic vsync;
@@ -102,6 +103,7 @@ logic [9:0] hsync_pulse_size;
 
 logic [9:0] last_line_y;
 logic [9:0] screen_height;
+
 localparam [9:0] vsync_pulse_start = 10'd5;
 localparam [9:0] vsync_pulse_size = 10'd5;
 
@@ -116,7 +118,12 @@ wire [7:0] native_htotal = native_timing[31:24];
 wire [9:0] native_vtotal = native_timing[23:14];
 wire [6:0] native_h_offset = native_timing[13:7];
 wire [6:0] native_v_offset = native_timing[6:0];
+
+localparam [6:0] native_v_pad = 7'd6;
+
+// Non-zero native_htotal means we should use native timing
 wire native_scan = |native_htotal;
+
 wire [10:0] next_last_pixel_x = native_scan ? {native_htotal, 3'b111} : NATIVE_FRAME_WIDTH - 11'd1;
 logic [10:0] last_pixel_x;
 wire last_pixel = cx == last_pixel_x;
@@ -124,15 +131,15 @@ wire last_pixel = cx == last_pixel_x;
 // osd_u8g2 consumes a 256x128 bitmap with four pixels of leading border
 // and twelve trailing pixels for border and shadow on each axis.
 localparam [9:0] OSD_WINDOW_WIDTH = 10'd272;
-localparam [ 9:0] OSD_WINDOW_HEIGHT = 10'd144;
-localparam [ 9:0] OSD_TOP = (NTSC_SCREEN_HEIGHT - 10'd128) / 2 - 10'd4;
+localparam [9:0] OSD_WINDOW_HEIGHT = 10'd144;
+localparam [9:0] OSD_TOP = (NTSC_SCREEN_HEIGHT - 10'd128) / 2 - 10'd4;
 
 // Request the next raster pixel so the OSD can read its bitmap on the edge
 // that qualifies video_data_period, one cycle before HDMI samples RGB.
 wire [10:0] osd_request_left = {2'b00, screen_width[9:1]} - 11'd133;
-wire [9:0] osd_top;
+
 wire osd_window = cx >= osd_request_left && cx < osd_request_left + {1'b0, OSD_WINDOW_WIDTH} &&
-                  cy >= osd_top && cy < osd_top + OSD_WINDOW_HEIGHT;
+                  cy >= OSD_TOP && cy < OSD_TOP + OSD_WINDOW_HEIGHT;
 
 always @(posedge clk_pixel, posedge reset) begin
     if (reset)
@@ -143,7 +150,7 @@ always @(posedge clk_pixel, posedge reset) begin
     else
     begin
         osd_pixel_request <= osd_window;
-        osd_frame_request <= cx == osd_request_left && cy == osd_top;
+        osd_frame_request <= cx == osd_request_left && cy == OSD_TOP;
     end
 end
 
@@ -162,9 +169,6 @@ wire raster_commit = (offset_x_r == 0) && (offset_y_r == 0) && !sync_done;
 
 wire  [3:0] video_mode = {native_scan, pal_mode, long_frame || interlace, interlace};
 logic [3:0] video_mode_d;
-assign osd_top = !video_mode_d[3] ? OSD_TOP :
-                 screen_height[9] ? (DBLPAL_SCREEN_HEIGHT - 10'd128) / 2 - 10'd4 :
-                                    (DBLNTSC_SCREEN_HEIGHT - 10'd128) / 2 - 10'd4;
 
 logic [1:0] screen_mode_d;
 
@@ -239,7 +243,7 @@ always_ff @(posedge clk_pixel) begin
 
         last_pixel_x <= NATIVE_FRAME_WIDTH - 11'd1;
         last_line_y <= NATIVE_FRAME_HEIGHT - 10'd1;
-        screen_height <= NATIVE_SCREEN_HEIGHT;
+        screen_height <= PAL_SCREEN_HEIGHT;
         video_id_code <= cea_pal;
 
         video_mode_d <= video_mode;
@@ -259,7 +263,7 @@ always_ff @(posedge clk_pixel) begin
 
             if (!vsync_in && vsync_in_d)
             begin
-                offset_y_r <= native_scan ? native_v_offset : offset_y;
+                offset_y_r <= native_scan ? (native_v_offset - native_v_pad) : offset_y;
                 sync_done <= 0;
             end
         end

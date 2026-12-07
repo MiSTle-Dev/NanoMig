@@ -238,15 +238,14 @@ always @(posedge clk)
 	display_pal <= (vtotal != VTOTAL_NTSC_VAL);
 
 // DBLNTSC and DBLPAL use roughly 27–30 kHz lines and 480/580-line frames.
-// Include the shorter VGAOnly line lengths. A zero HTOTAL selects scan doubling.
-wire native_scan = varbeamen && htotal[8:1] >= 8'd119 && htotal[8:1] <= 8'd131 &&
-                   ((vtotal >= 11'd463 && vtotal <= 11'd511) ||
-                    (vtotal >= 11'd559 && vtotal <= 11'd625));
+// Assume varbeamen selects native video, invalid modes will make HDMI go out
+// of sync. In HDMI we choose either 480 or 576 lines depending on provided
+// parameters and we keep static screen width of 720.
 wire [6:0] native_h_offset = hbstop[7:1] - hsstrt[7:1]; // CCKs from HSync to active video
 wire [6:0] native_v_offset = vbstop[6:0] - vsstrt[6:0];   // Lines from sampled VSync to active video
 
 always @(posedge clk)
-	native_timing <= {native_scan ? htotal[8:1] : 8'd0, vtotal[9:0],
+	native_timing <= {varbeamen ? htotal[8:1] : 8'd0, vtotal[9:0],
 	                  native_h_offset, native_v_offset};
 
 assign htotal_out    = htotal;
