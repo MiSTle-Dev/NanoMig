@@ -23,7 +23,6 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -174,6 +173,14 @@ jobs:
           path: artifacts/
           overwrite: true
           if-no-files-found: error
+
+      - name: Link bitstream archive in build summary
+        if: ${{ !cancelled() && steps.bitstreams.outputs.artifact-url != '' }}
+        env:
+          ARTIFACT_URL: ${{ steps.bitstreams.outputs.artifact-url }}
+        run: |
+          printf '### Bitstream downloads\n\n[Download nanomig-bitstreams.zip](%s)\n' \
+            "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
 
   comment-artifacts:
     needs: build
