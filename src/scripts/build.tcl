@@ -24,7 +24,7 @@ set options [lrange $argv 1 end]
 
 # default settings
 set board "unset"
-set defines [list "GOWIN" "ENABLE_FX68K"]
+set defines [list "GOWIN" "ENABLE_FX68K" "ENABLE_KICKSWITCH"]
 set dev_path "."
 
 # list of cst and sdc files. Since gowin only allows
