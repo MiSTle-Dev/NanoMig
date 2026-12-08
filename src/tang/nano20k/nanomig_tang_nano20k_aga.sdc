@@ -47,7 +47,8 @@ set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_regs {*cpu_inst_p/
 // so additionally relax paths ending at any pin inside the cpu core
 set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_pins {*cpu_inst_p/*/DI* *cpu_inst_p/*/AD* *cpu_inst_p/*/WRE}] -setup -end 2
 set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_pins {*cpu_inst_p/*/DI* *cpu_inst_p/*/AD* *cpu_inst_p/*/WRE}] -hold -end 1
-create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_pins {amigaclks/tmdsclk_inst/CLKOUT}] -add
+create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_pins {amigaclks/tmdsclk_inst/CLKOUT}]
+create_generated_clock -name clk_hdmi_pixel -source [get_pins {amigaclks/tmdsclk_inst/CLKOUT}] -master_clock clk_hdmi -divide_by 5 [get_pins {amigaclks/clkdiv_inst/CLKOUT}]
 
 // The hdmi audio sample words cross from the 48kHz audio clock into the pixel
 // clock domain through a toggle handshake: the data is written a full audio
@@ -56,10 +57,11 @@ create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_pins {amigaclks/tmdsc
 // unconstrained the path is only met by lucky placement, and when it is not
 // the captured sample words pick up wrong bits - audible as noisy samples.
 set_false_path -from [get_regs {*packet_picker/audio_sample_word_transfer*}] -to [get_regs {*packet_picker/audio_sample_word_buffer*}]
-// Agnus supplies PAL/NTSC, the long-field flag, and interlace to HDMI.
+// Agnus supplies PAL/NTSC, the long-field flag, interlace, and native raster timing to HDMI.
 set_false_path -from [get_regs {*minimig/AGNUS1/bc1/display_pal*}] -to [get_regs {hdmi/*}]
 set_false_path -from [get_regs {*minimig/AGNUS1/bc1/long_frame*}] -to [get_regs {hdmi/*}]
 set_false_path -from [get_regs {*minimig/AGNUS1/bc1/lace*}] -to [get_regs {hdmi/*}]
+set_false_path -from [get_regs {*minimig/AGNUS1/bc1/native_timing*}] -to [get_regs {hdmi/*}]
 
 // The companion controller supplies the HDMI screen mode.
 set_false_path -from [get_regs {sysctrl/system_video_screen*}] -to [get_regs {hdmi/*}]

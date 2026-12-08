@@ -20,11 +20,7 @@
 // This is Amber 
 // Amber is a scandoubler to allow connection to a VGA monitor. 
 // In addition, it can overlay an OSD (on-screen-display) menu.
-// Amber also has a pass-through mode in which
-// the video output can be connected to an RGB SCART input.
-// The meaning of _hsync_out and _vsync_out is then:
-// _vsync_out is fixed high (for use as RGB enable on SCART input).
-// _hsync_out is composite sync output.
+// Native high scan-rate modes bypass the line buffers and retain separate syncs.
 //
 // 10-01-2006	- first serious version
 // 11-01-2006	- done lot's of work, Amber is now finished
@@ -50,13 +46,12 @@ module Amber
 	input	[1:0] scanline,			//scanline effect enable
 	input	[8:1] htotal,			//video line length
 	input	hires,				//display is in hires mode (from bplcon0)
-	input	dblscan,			//enable VGA output (enable scandoubler)
+	input wire dblscan,			//enable the scandoubler
 	input 	[3:0] red_in, 			//red componenent video in
 	input 	[3:0] green_in,  		//green component video in
 	input 	[3:0] blue_in,			//blue component video in
 	input	_hsync_in,			//horizontal synchronisation in
 	input	_vsync_in,			//vertical synchronisation in
-	input	_csync_in,			//composite synchronization in
 	output 	reg [3:0] red_out, 		//red componenent video out
 	output 	reg [3:0] green_out,  	        //green component video out
 	output 	reg [3:0] blue_out,		//blue component video out
@@ -179,8 +174,8 @@ always @(posedge clk28m)
 // output pixel generation - vertical interpolation
 always @(posedge clk28m)
 begin
-		_hsync_out <= dblscan ? lbfo2[15] : _csync_in;
-		_vsync_out <= dblscan ? _vsync_in : 1'b1;
+		_hsync_out <= dblscan ? lbfo2[15] : _hsync_in;
+		_vsync_out <= _vsync_in;
 
 		if (vfilter)
 		begin //vertical interpolation
@@ -199,11 +194,13 @@ end
 //scanlines effect
 `ifdef SCANLINES 
 always @(posedge clk28m)
-	if (dblscan && scanline_ena && scanline == 2'b10)       // Black, every second line is black
+	if (!dblscan)
+		{red_out,green_out,blue_out} <= {red_in,green_in,blue_in};
+	else if (scanline_ena && scanline == 2'b10)       // Black, every second line is black
 		{red_out,green_out,blue_out} <= 12'h000;
-	else if (dblscan && scanline_ena && scanline == 2'b01)  // Dim, every second line is darker
+	else if (scanline_ena && scanline == 2'b01)  // Dim, every second line is darker
 		{red_out,green_out,blue_out} <= {1'b0,t_red[3:1],1'b0,t_green[3:1],1'b0,t_blue[3:1]};
-	else if (dblscan && scanline == 2'b11) begin            // Balanced, see https://www.buffee.ca/scanlines/
+	else if (scanline == 2'b11) begin            // Balanced, see https://www.buffee.ca/scanlines/
 	   if(scanline_ena)
 	     {red_out,green_out,blue_out} <= { {   t_red[2:0], 1'b1 } & {4{  t_red[3]}},
 					       { t_green[2:0], 1'b1 } & {4{t_green[3]}},
@@ -215,8 +212,8 @@ always @(posedge clk28m)
 	end else
 		{red_out,green_out,blue_out} <= {t_red,t_green,t_blue};
 `else
-always @(t_red or t_green or t_blue)
-	{red_out,green_out,blue_out} <= {t_red,t_green,t_blue};
+always @(posedge clk28m)
+	{red_out,green_out,blue_out} <= dblscan ? {t_red,t_green,t_blue} : {red_in,green_in,blue_in};
 `endif
 
 endmodule

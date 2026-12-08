@@ -27,6 +27,7 @@ module nanomig (
    output [3:0]	 g,
    output [3:0]	 b,
    output wire   display_pal,
+   output wire [31:0] native_timing,
    output wire   long_frame,
    output wire   interlace,
 
@@ -1628,6 +1629,7 @@ minimig minimig
 	.lace         (interlace        ),
 	.long_frame   (long_frame       ),
 	.display_pal  (display_pal      ),
+	.native_timing(native_timing    ),
 	.red          (red              ), // red
 	.green        (green            ), // green
 	.blue         (blue             ), // blue
@@ -1680,13 +1682,12 @@ Amber AMBER
 	.scanline(video_config[1:0]),	//scanline effect enable
 	.htotal(htotal[8:1]),		//video line length
 	.hires(res[0]),			//display is in hires mode (from bplcon0)
-	.dblscan(1'b1),			//enable VGA output (enable scandoubler)
+	.dblscan(native_timing[31:24] == 8'd0),
 	.red_in(r_in), 			//red componenent video in
 	.green_in(g_in),  		//green component video in
 	.blue_in(b_in),			//blue component video in
 	._hsync_in(hs_in),		//horizontal synchronisation in
 	._vsync_in(vs_in),		//vertical synchronisation in
-	._csync_in(1'b1),		//composite synchronization in, only used if dblscan==0
 	.red_out(r), 		        //red componenent video out
 	.green_out(g),  	        //green component video out
 	.blue_out(b),		        //blue component video out

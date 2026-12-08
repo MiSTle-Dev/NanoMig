@@ -45,6 +45,7 @@ module agnus_beamcounter
 	output reg        lace,
 	output reg        long_frame,     // long field flag (LOF)
 	output reg        display_pal,    // display standard from the effective vertical total
+	output reg [31:0] native_timing,
 	output            _csync,         // composite sync
 	output reg        hblank,         // video blanking
 	output reg        vblank,         // video blanking
@@ -235,6 +236,17 @@ wire [10:0] vbstop  = varvben  && varbeamen ? vbstop_reg  : pal ? VBSTOP_PAL_VAL
 
 always @(posedge clk)
 	display_pal <= (vtotal != VTOTAL_NTSC_VAL);
+
+// DBLNTSC and DBLPAL use roughly 27–30 kHz lines and 480/580-line frames.
+// Assume varbeamen selects native video, invalid modes will make HDMI go out
+// of sync. In HDMI we choose either 480 or 576 lines depending on provided
+// parameters and we keep static screen width of 720.
+wire [6:0] native_h_offset = hbstop[7:1] - hsstrt[7:1]; // CCKs from HSync to active video
+wire [6:0] native_v_offset = vbstop[6:0] - vsstrt[6:0];   // Lines from sampled VSync to active video
+
+always @(posedge clk)
+	native_timing <= {varbeamen ? htotal[8:1] : 8'd0, vtotal[9:0],
+	                  native_h_offset, native_v_offset};
 
 assign htotal_out    = htotal;
 assign harddis_out   = harddis || varbeamen || varvben;

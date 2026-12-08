@@ -1,5 +1,6 @@
 // config.vh for tang_nano20k_aga, auto generated, do not edit
 `define GOWIN
+`define ENABLE_KICKSWITCH
 `define LEDS 6
 `define LEDS_N
 `define SDRAM_CKE
