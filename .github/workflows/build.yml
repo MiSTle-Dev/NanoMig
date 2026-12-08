@@ -27,8 +27,8 @@ jobs:
     outputs:
       artifact_id: ${{ steps.bitstreams.outputs.artifact-id }}
     env:
-      GOWIN_URL: https://github.com/electrified/fpga-toolchains/releases/download/1.9.12.03-Linux/Gowin_V1.9.12.03_linux.tar.gz
-      GOWIN_SHA256: 4cf60a8ffd0337da23191a911c69b1e0ca3457a6070c15c9dc245005212ecb51
+      GOWIN_URL: https://github.com/MiSTle-Dev/fpga-toolchains/releases/download/1.9.12.04-Linux/Gowin_V1.9.12.04_linux.tar.gz
+      GOWIN_SHA256: 62978d54f2845be94098d2d016930c18866c2755d82e5bbb04ec2d104582545f
     defaults:
       run:
         shell: bash
@@ -143,6 +143,13 @@ jobs:
         env:
           BOARD: mistle_gw5a_25
           BUILD_ARGS: gw5a_25
+        uses: ./.github/actions/build-target
+
+      - name: Build gw5a_25 aga
+        if: *build_target_if
+        env:
+          BOARD: mistle_gw5a_25_aga
+          BUILD_ARGS: gw5a_25 aga
         uses: ./.github/actions/build-target
 
       - name: Upload bitstream archive
