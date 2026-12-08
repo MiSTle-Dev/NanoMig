@@ -30,6 +30,7 @@ jobs:
       packages: read
     outputs:
       artifact_id: ${{ steps.bitstreams.outputs.artifact-id }}
+      artifact_url: ${{ steps.bitstreams.outputs.artifact-url }}
     env:
       GOWIN_PACKAGE: ghcr.io/mistle-dev/gowin:1.9.12.04-linux
       GOWIN_ARCHIVE: Gowin_V1.9.12.04_linux.tar.gz
@@ -173,6 +174,52 @@ jobs:
           path: artifacts/
           overwrite: true
           if-no-files-found: error
+
+  comment-artifacts:
+    needs: build
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.build.outputs.artifact_url != ''
+    runs-on: ubuntu-26.04
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: bitstream-comment-${{ github.event.pull_request.number }}
+    steps:
+      - name: Create or update bitstream comment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ARTIFACT_URL: ${{ needs.build.outputs.artifact_url }}
+        run: |
+          marker='<!-- nanomig:bitstream-artifacts -->'
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          printf '%s\n\n### Bitstream downloads\n\n- [nanomig-bitstreams.zip](%s)\n- [Build run](%s)\n' \
+            "$marker" "$ARTIFACT_URL" "$run_url" > artifact-links.md
+
+          comments="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
+          comment_id=$(gh api --paginate "$comments?per_page=100" |
+            jq -sr --arg marker "$marker" '
+              first(.[][] | select(
+                .user.login == "github-actions[bot]" and
+                (.body | startswith($marker))
+              ) | .id)
+            ')
+
+          current_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.head.sha')
+          if [[ "$current_head" != "$PR_HEAD_SHA" ]]; then
+            exit 0
+          fi
+
+          if [[ -n "$comment_id" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" \
+              -F body=@artifact-links.md >/dev/null
+          else
+            gh api --method POST "$comments" -F body=@artifact-links.md >/dev/null
+          fi
 
   attach-to-release:
     needs: build
