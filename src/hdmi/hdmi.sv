@@ -120,6 +120,7 @@ wire [6:0] native_h_offset = native_timing[13:7];
 wire [6:0] native_v_offset = native_timing[6:0];
 
 localparam [6:0] native_v_pad = 7'd6;
+localparam [6:0] native_h_shift = 7'd5;
 
 // Non-zero native_htotal means we should use native timing
 wire native_scan = |native_htotal;
@@ -161,10 +162,14 @@ logic [9:0] offset_x_r;
 logic [9:0] next_screen_width;
 logic [9:0] next_hsync_pulse_size;
 logic [6:0] native_crop;
-wire [6:0] native_x = native_h_offset >= native_crop ? native_h_offset - native_crop : 7'd0;
+
+wire [6:0] native_h_start = native_h_offset + native_h_shift;
+wire [6:0] native_x = native_h_start >= native_crop ? native_h_start - native_crop : 7'd0;
+
 logic [6:0] offset_y_r;
 
 logic sync_done;
+
 wire raster_commit = (offset_x_r == 0) && (offset_y_r == 0) && !sync_done;
 
 wire  [3:0] video_mode = {native_scan, pal_mode, long_frame || interlace, interlace};

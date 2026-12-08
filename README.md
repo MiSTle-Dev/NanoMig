@@ -53,13 +53,35 @@ Planned features:
 
 For stable native HDMI output, use the AmigaOS `VGAOnly` monitor driver
 together with `DBLPAL`, `DBLNTSC`, or both. Copy the drivers you want to use
-and `VGAOnly` from **Storage → Monitors** to **Devs → Monitors** and reboot.
-Then choose **DBLPAL: High Res No Flicker** or **DBLNTSC: High Res No Flicker**
-in **Prefs → ScreenMode**. [AmigaOS monitor drivers](https://wiki.amigaos.net/wiki/AmigaOS_Manual:_Workbench_Monitors)
+and `VGAOnly` from **Storage → Monitors** to **Devs → Monitors**.
 
-Use **Prefs → Overscan** to center the image. Native modes bypass Amber's
-scan doubler. The NanoMig scanline effect is available with scan-doubled PAL
-and NTSC.
+To configure the HDMI timing, select the `DBLPAL` or `DBLNTSC` driver icon in
+**Devs → Monitors** and choose **Icons → Information**. In the **Tool Types**
+list, edit any matching entries or click **New** to add them. Press **Return**
+after each entry, then click **Save**. If you use both drivers, repeat these
+steps for the other icon.
+
+For `DBLPAL`, set both entries.
+
+```text
+TOTCLKS=0x7E
+TOTROWS=0x258
+```
+
+For `DBLNTSC`, set this entry.
+
+```text
+TOTCLKS=0x7E
+```
+
+Reboot, then choose **DBLPAL: High Res No Flicker** or
+**DBLNTSC: High Res No Flicker** in **Prefs → ScreenMode**.
+[AmigaOS monitor drivers](https://wiki.amigaos.net/wiki/AmigaOS_Manual:_Workbench_Monitors)
+
+In **Prefs → Overscan**, select the monitor you configured. Center the image
+using both **Edit Graphics Size** and **Edit Text Size**, then click **Save**.
+Native modes bypass Amber's scan doubler. The NanoMig scanline effect is
+available with scan-doubled PAL and NTSC.
 
 ## Videos
 
