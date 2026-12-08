@@ -23,12 +23,18 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: read
     outputs:
       artifact_id: ${{ steps.bitstreams.outputs.artifact-id }}
+      artifact_url: ${{ steps.bitstreams.outputs.artifact-url }}
     env:
-      GOWIN_URL: https://github.com/electrified/fpga-toolchains/releases/download/1.9.12.03-Linux/Gowin_V1.9.12.03_linux.tar.gz
-      GOWIN_SHA256: 4cf60a8ffd0337da23191a911c69b1e0ca3457a6070c15c9dc245005212ecb51
+      GOWIN_PACKAGE: ghcr.io/mistle-dev/gowin:1.9.12.04-linux
+      GOWIN_ARCHIVE: Gowin_V1.9.12.04_linux.tar.gz
+      GOWIN_SHA256: 62978d54f2845be94098d2d016930c18866c2755d82e5bbb04ec2d104582545f
     defaults:
       run:
         shell: bash
@@ -50,20 +56,27 @@ jobs:
         id: gowin-cache
         uses: actions/cache/restore@v6
         with:
-          path: ${{ runner.temp }}/gowin.tar.gz
+          path: ${{ runner.temp }}/${{ env.GOWIN_ARCHIVE }}
           key: gowin-linux-${{ env.GOWIN_SHA256 }}
+
+      - uses: oras-project/setup-oras@v2
+        if: steps.gowin-cache.outputs.cache-hit != 'true'
+
+      - name: Pull Gowin from GHCR
+        if: steps.gowin-cache.outputs.cache-hit != 'true'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s\n' "$GHCR_TOKEN" | oras pull "$GOWIN_PACKAGE" \
+            --username "$GITHUB_ACTOR" --password-stdin --output "$RUNNER_TEMP"
 
       - name: Install Gowin EDA
         id: setup
         env:
           GOWIN_LICENSE_SERVER: ${{ secrets.GOWIN_LICENSE_SERVER || 'gowinlic.sipeed.com:10559' }}
         run: |
-          archive="$RUNNER_TEMP/gowin.tar.gz"
+          archive="$RUNNER_TEMP/$GOWIN_ARCHIVE"
           mkdir -p "$RUNNER_TEMP/gowin"
-          if [[ ! -s $archive ]]; then
-            curl --fail --location --retry 3 --connect-timeout 30 --max-time 1200 \
-              --output "$archive" "$GOWIN_URL"
-          fi
           printf '%s  %s\n' "$GOWIN_SHA256" "$archive" | sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP/gowin"
           gowin_bin=$(dirname "$(find "$RUNNER_TEMP/gowin" -path '*/IDE/bin/gw_sh' -type f -print -quit)")
@@ -77,8 +90,8 @@ jobs:
         if: steps.gowin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: ${{ runner.temp }}/gowin.tar.gz
-          key: gowin-linux-${{ env.GOWIN_SHA256 }}
+          path: ${{ runner.temp }}/${{ env.GOWIN_ARCHIVE }}
+          key: ${{ steps.gowin-cache.outputs.cache-primary-key }}
 
       - name: Build nano20k
         if: &build_target_if ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -145,6 +158,13 @@ jobs:
           BUILD_ARGS: gw5a_25
         uses: ./.github/actions/build-target
 
+      - name: Build gw5a_25 aga
+        if: *build_target_if
+        env:
+          BOARD: mistle_gw5a_25_aga
+          BUILD_ARGS: gw5a_25 aga
+        uses: ./.github/actions/build-target
+
       - name: Upload bitstream archive
         id: bitstreams
         if: ${{ !cancelled() && hashFiles('artifacts/*.bin') != '' }}
@@ -154,6 +174,52 @@ jobs:
           path: artifacts/
           overwrite: true
           if-no-files-found: error
+
+  comment-artifacts:
+    needs: build
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.build.outputs.artifact_url != ''
+    runs-on: ubuntu-26.04
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: bitstream-comment-${{ github.event.pull_request.number }}
+    steps:
+      - name: Create or update bitstream comment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ARTIFACT_URL: ${{ needs.build.outputs.artifact_url }}
+        run: |
+          marker='<!-- nanomig:bitstream-artifacts -->'
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          printf '%s\n\n### Bitstream downloads\n\n- [nanomig-bitstreams.zip](%s)\n- [Build run](%s)\n' \
+            "$marker" "$ARTIFACT_URL" "$run_url" > artifact-links.md
+
+          comments="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
+          comment_id=$(gh api --paginate "$comments?per_page=100" |
+            jq -sr --arg marker "$marker" '
+              first(.[][] | select(
+                .user.login == "github-actions[bot]" and
+                (.body | startswith($marker))
+              ) | .id)
+            ')
+
+          current_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.head.sha')
+          if [[ "$current_head" != "$PR_HEAD_SHA" ]]; then
+            exit 0
+          fi
+
+          if [[ -n "$comment_id" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" \
+              -F body=@artifact-links.md >/dev/null
+          else
+            gh api --method POST "$comments" -F body=@artifact-links.md >/dev/null
+          fi
 
   attach-to-release:
     needs: build
