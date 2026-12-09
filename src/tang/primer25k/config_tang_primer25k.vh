@@ -1,6 +1,7 @@
 // config.vh for tang_primer25k, auto generated, do not edit
 `define GOWIN
 `define ENABLE_FX68K
+`define ENABLE_KICKSWITCH
 `define LEDS 2
 `define SDRAM_DATA_WIDTH 16
 `define SDRAM_RAS_WIDTH 13

@@ -1,5 +1,5 @@
 set config "amiga"
 set board "tang_primer25k_aga"
-set xml_enable [list "JTAGSELN" "IDE" "RTC" "HDMI" "TG68K" "AGA" "CACHE" "TURBO" "RAM32" "TG68K_MENU_ALL" "TURBO_DATA"]
+set xml_enable [list "KICKSWITCH" "JTAGSELN" "IDE" "RTC" "HDMI" "TG68K" "AGA" "CACHE" "TURBO" "RAM32" "TG68K_MENU_ALL" "TURBO_DATA"]
 cd ..
 source ./scripts/update_xml.tcl

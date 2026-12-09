@@ -1,6 +1,7 @@
 // config.vh for tang_nano20k_lcd, auto generated, do not edit
 `define GOWIN
 `define ENABLE_FX68K
+`define ENABLE_KICKSWITCH
 `define LEDS 6
 `define LEDS_N
 `define SDRAM_CKE

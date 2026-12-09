@@ -1,5 +1,6 @@
 // config.vh for tang_primer25k_aga, auto generated, do not edit
 `define GOWIN
+`define ENABLE_KICKSWITCH
 `define LEDS 2
 `define SDRAM_DATA_WIDTH 16
 `define SDRAM_RAS_WIDTH 13
@@ -13,6 +14,7 @@
 `define ENABLE_HDMI
 `define ENABLE_TG68K
 `define ENABLE_AGA
+`define CPU_SLOW14
 `define ENABLE_CACHE
 `define ENABLE_TURBO
 `define NO_WS2812
