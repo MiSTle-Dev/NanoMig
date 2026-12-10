@@ -27,4 +27,5 @@
 `define LCD_HS
 `define LCD_VS
 `define ENABLE_PA
+`define ENABLE_AT_MODEM
 `define XML_GZIP_LEN 1024

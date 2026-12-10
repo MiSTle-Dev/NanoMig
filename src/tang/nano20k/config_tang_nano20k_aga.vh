@@ -27,4 +27,5 @@
 `define ENABLE_DB9A
 `define ENABLE_DB9B
 `define ENABLE_MIDI
+`define ENABLE_AT_MODEM
 `define XML_GZIP_LEN 1024

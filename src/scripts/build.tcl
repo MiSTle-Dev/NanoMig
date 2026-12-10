@@ -721,6 +721,16 @@ if {[lsearch -exact $options "dbgram"] >= 0} {
     lappend defines "ENABLE_INT_ROM_RAM_TEST"
 }
 
+# Enable the Companion serial bridge on Tang builds with AGA.
+if {[string match "tang_*" $board] && "ENABLE_AGA" in $defines} {
+    lappend defines "ENABLE_AT_MODEM"
+}
+
+# Enable the Companion serial bridge on MiSTle builds with AGA.
+if {[string match "mistle_*" $board] && "ENABLE_AGA" in $defines} {
+    lappend defines "ENABLE_AT_MODEM"
+}
+
 # set the core name to include the variant built
 set_option_int -output_base_name nanomig_${board}
 
