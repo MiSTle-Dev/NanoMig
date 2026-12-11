@@ -182,10 +182,14 @@ always @(posedge clk) begin
       rx_pop <= 1'b1;
     end else if(rx_busy) begin
       if(rx_cnt == 16'd0) begin
-        rx_sr <= { 1'b1, rx_sr[9:1] };
-        rx_cnt <= { serper, 1'b1 };
-        rx_bits <= rx_bits - 4'd1;
-        if(rx_bits == 4'd1) rx_busy <= 1'b0;
+        if(rx_bits == 4'd0) begin
+          rx_busy <= 1'b0;
+        end else begin
+          rx_sr <= { 1'b1, rx_sr[9:1] };
+          // Give Paula two more ticks to latch RBF after the stop bit.
+          rx_cnt <= (rx_bits == 4'd1) ? 16'd1 : { serper, 1'b1 };
+          rx_bits <= rx_bits - 4'd1;
+        end
       end else
         rx_cnt <= rx_cnt - 16'd1;
     end
