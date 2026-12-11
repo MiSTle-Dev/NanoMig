@@ -3,13 +3,14 @@ name: Build NanoMig
 on:
   workflow_dispatch:
   push:
-    branches: ['**']
+    branches: [main]
     paths: &build_paths
       - 'src/**'
       - '!src/**/*.md'
       - '.github/workflows/build.yml'
       - '.github/actions/build-target/**'
   pull_request:
+    branches: [main]
     paths: *build_paths
   release:
     types: [published]
