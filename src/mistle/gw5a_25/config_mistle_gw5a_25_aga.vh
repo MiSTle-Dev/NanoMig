@@ -1,5 +1,6 @@
 // config.vh for mistle_gw5a_25_aga, auto generated, do not edit
 `define GOWIN
+`define ENABLE_KICKSWITCH
 `define LEDS 6
 `define LEDS_N
 `define USER_N
@@ -23,4 +24,5 @@
 `define ENABLE_TURBO
 `define ENABLE_RAM32
 `define ENABLE_TG68K_MENU_ALL
+`define CHIPRAM_CACHE
 `define XML_GZIP_LEN 1024
