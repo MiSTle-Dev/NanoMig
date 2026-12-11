@@ -26,8 +26,8 @@
 // ECP5 platform; with a valid BRAM primitive can be adapted to other FPGAs
 // ----------------------------------------------------------------------------
 
-`ifdef DENISE_EBR
-// EBR implementation: block RAM buffers and narrow shifters.
+`ifdef DENISE_RAM
+// RAM-backed buffers and narrow shifters.
 
 module denise_sprites
 (
@@ -341,7 +341,7 @@ end
 endmodule
 
 `else
-// Non-EBR implementation: register buffers and wide shifters.
+// Register buffers and wide shifters.
 
 module denise_sprites
 (

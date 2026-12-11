@@ -13,4 +13,5 @@
 `define ENABLE_IDE
 `define ENABLE_RTC
 `define ENABLE_HDMI
+`define DENISE_BITPLANE_EBR
 `define XML_GZIP_LEN 1024

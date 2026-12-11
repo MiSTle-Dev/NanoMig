@@ -96,8 +96,8 @@ reg    display_ena;          // in OCS sprites are visible between first write t
 // data out multiplexer
 assign data_out = col_out | deniseid_out | rgb_out;
 
-`ifdef DENISE_EBR
-// Serialize the CHIP fetch for the EBR bitplane and sprite buffers.
+`ifdef DENISE_RAM
+// Serialize the CHIP fetch for the RAM-backed bitplane and sprite buffers.
 reg   [63:0] data64_in_r;
 
 reg   [15:0] chip16_r;
@@ -360,7 +360,7 @@ always @(posedge clk)
 //--------------------------------------------------------------------------------------
 
 // instantiate bitplane module
-`ifdef DENISE_EBR
+`ifdef DENISE_RAM
 denise_bitplanes bplm0
 (
   .clk(clk),
@@ -428,7 +428,7 @@ denise_playfields plfm0
 wire [1:0] spres_d;
 assign spres_d = (spres == 2'b00) ? shres ? 2'b10 : 2'b01 : spres;
 
-`ifdef DENISE_EBR
+`ifdef DENISE_RAM
 denise_sprites sprm0
 (
   .clk(clk),

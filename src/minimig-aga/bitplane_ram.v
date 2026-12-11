@@ -10,7 +10,11 @@ module bitplane_ram (
   output wire  [7:0] doutb
 );
 
+`ifdef DENISE_BITPLANE_EBR
+reg [15:0] mem [0:7] /* synthesis syn_ramstyle = "block_ram" */;
+`else
 reg [15:0] mem [0:7];
+`endif
 
 reg [3:0] addrb_r;
 

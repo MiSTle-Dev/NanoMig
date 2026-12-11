@@ -16,7 +16,7 @@
 `define ENABLE_CACHE
 `define ENABLE_TURBO
 `define NO_WS2812
-`define DENISE_EBR
+`define DENISE_RAM
 `define DISABLE_TG68K_010
 `define ENABLE_TG68K_MENU_NO_010
 `define CHIPRAM_CACHE

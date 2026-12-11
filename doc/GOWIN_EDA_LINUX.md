@@ -29,6 +29,10 @@ These are required e.g. for the Tang Nano 20K [Unboxing tutorial](https://wiki.s
 
 To make the serial connections available again run `sudo modprobe ftdi_sio`.
 
+## Denise RAM build flags
+
+`DENISE_RAM` selects Denise's RAM-backed bitplane and sprite buffers. `DENISE_BITPLANE_EBR` requests Gowin BSRAM inference for the bitplane buffers. The build script sets `DENISE_BITPLANE_EBR` for the GW5A family, including GW5AT and GW5AST. It takes effect in variants that use `DENISE_RAM`.
+
 ## Errors and solutions
 
 ### Runtime errors EDA/Programmer
