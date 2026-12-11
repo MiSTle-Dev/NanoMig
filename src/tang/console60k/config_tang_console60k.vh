@@ -34,4 +34,5 @@
 `define ENABLE_PA
 `define PMOD1
 `define PMOD_HEX_DEBUG pmod1
+`define ENABLE_AT_MODEM
 `define XML_GZIP_LEN 1024

@@ -312,6 +312,7 @@ if {$dev eq "nano20k"} {
 	
 	lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "ENABLE_TURBO"
 	lappend defines "NO_WS2812" "DENISE_EBR" "DISABLE_TG68K_010" "ENABLE_TG68K_MENU_NO_010" "CHIPRAM_CACHE"
+	lappend defines "ENABLE_AT_MODEM"
 
 	# once tg68k is enabled add its timing constraints
 	lappend sdc tang/nano20k/nanomig_tg68k.sdc
@@ -407,6 +408,7 @@ if {$dev eq "nano20k"} {
 	
 	lappend defines "ENABLE_TG68K" "TG68K_REGFILE_EBR" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "ENABLE_TURBO"
 	lappend defines "NO_WS2812" "ENABLE_RAM32" "CHIPRAM_CACHE" "ENABLE_TG68K_MENU_ALL"
+	lappend defines "ENABLE_AT_MODEM" "UART_FIFO_BSRAM"
 
 	set_option_int -convert_sdp32_36_to_sdp16_18 0
 
@@ -460,6 +462,7 @@ if {$dev eq "nano20k"} {
 
 	lappend defines "ENABLE_TG68K" "TG68K_REGFILE_EBR" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "DENISE_EBR" "ENABLE_TURBO"
 	lappend defines "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
+	lappend defines "ENABLE_AT_MODEM" "UART_FIFO_BSRAM"
 
 	set_option_int -convert_sdp32_36_to_sdp16_18 0
 
@@ -572,6 +575,7 @@ if {$dev eq "nano20k"} {
     
     lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE"
     lappend defines "DENISE_EBR" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
+    lappend defines "ENABLE_AT_MODEM"
 
     lappend sdc tang/mega138kpro/nanomig.sdc mistle/gw5a_25/nanomig_tg68k.sdc
 
@@ -628,6 +632,7 @@ if {$dev eq "nano20k"} {
     # This FPGA is big enough for fx68k + tg68k + AGA
     lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE"
     lappend defines "DENISE_EBR" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
+    lappend defines "ENABLE_AT_MODEM"
 
     lappend sdc tang/console60k/nanomig.sdc mistle/gw5a_25/nanomig_tg68k.sdc
 
