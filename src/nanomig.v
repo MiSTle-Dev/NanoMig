@@ -34,6 +34,9 @@ module nanomig (
    input [7:0]	 memory_config,
    input [2:0]	 fastram_config,
    input [1:0]	 cpu_config,
+`ifdef ENABLE_Z3
+   input		 cpu32,          // 68020 with full 32 bit address bus and Zorro III fast ram
+`endif
    input [5:0]	 chipset_config,
    input [3:0]	 floppy_config,
    input [3:0]	 video_config,
@@ -308,6 +311,11 @@ cpu_wrapper cpu_wrapper
 	.chip_ipl     (chip_ipl        ),
 
 	.cpucfg       (cpucfg          ),
+`ifdef ENABLE_Z3
+	.cpu32        (cpu32           ),
+`else
+	.cpu32        (1'b0            ),
+`endif
 	.turbocfg     (turbocfg        ),
 	.fastramcfg   (fastram_config  ),
 	.chipramcfg   (chipram_config  ),

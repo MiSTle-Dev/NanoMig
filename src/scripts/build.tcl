@@ -462,8 +462,18 @@ if {$dev eq "nano20k"} {
 	set defines [lsearch -inline -all -not -exact $defines "ENABLE_FX68K"]
 
 	lappend defines "ENABLE_TG68K" "TG68K_REGFILE_EBR" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "DENISE_RAM" "ENABLE_TURBO"
-	lappend defines "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
-	lappend defines "ENABLE_AT_MODEM" "UART_FIFO_BSRAM"
+	lappend defines "ENABLE_RAM32" "CHIPRAM_CACHE"
+	lappend defines "UART_FIFO_BSRAM"
+
+	# no 68010, no WS2812 led and no AT modem to save logic, the device
+	# is almost full. MIDI stays as it costs next to no logic and its
+	# pins are part of the shared constraints file.
+	lappend defines "DISABLE_TG68K_010" "ENABLE_TG68K_MENU_NO_010"
+	lappend defines "NO_WS2812"
+
+	# full 32 bit 68020 option with the 4MB of unused sdram at $C00000
+	# being mapped as a Zorro III fast ram board
+	lappend defines "ENABLE_Z3"
 
 	set_option_int -convert_sdp32_36_to_sdp16_18 0
 
