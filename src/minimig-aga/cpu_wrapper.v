@@ -406,6 +406,9 @@ TG68KdotC_Kernel
 // verilator runs the verilog translated variant which doesn't support configuration but
 // is hard coded for full configurability (all configs set to 2)
 #(
+`ifdef TG68K_REGFILE_EBR
+	.REGFILE_EBR(1),
+`endif
 	.SR_Read(2),        // 0=>user,   1=>privileged,    2=>switchable with CPU(0)
 	.VBR_Stackframe(2), // 0=>no,     1=>yes/extended,  2=>switchable with CPU(0)
 	.extAddr_Mode(2),   // 0=>no,     1=>yes,           2=>switchable with CPU(1)

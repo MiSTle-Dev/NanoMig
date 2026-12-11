@@ -1,5 +1,6 @@
 {
     "Process_Configuration_Verion": "1.0",
+    "Convert_SDP32_36_to_SDP16_18": false,
     "OUTPUT_BASE_NAME": "nanomig_mistle_gw5a_25_aga",
     "MSPI": true,
     "SSPI": true,
