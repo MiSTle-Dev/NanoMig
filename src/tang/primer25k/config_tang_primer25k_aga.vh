@@ -13,6 +13,7 @@
 `define ENABLE_RTC
 `define ENABLE_HDMI
 `define ENABLE_TG68K
+`define TG68K_REGFILE_EBR
 `define ENABLE_AGA
 `define CPU_SLOW14
 `define ENABLE_CACHE

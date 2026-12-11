@@ -1,5 +1,6 @@
 {
     "Process_Configuration_Verion": "1.0",
+    "Convert_SDP32_36_to_SDP16_18": false,
     "OUTPUT_BASE_NAME": "nanomig_tang_primer25k_aga",
     "MSPI": true,
     "SSPI": true,

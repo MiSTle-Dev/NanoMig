@@ -69,7 +69,8 @@ COMPONENT TG68KdotC_Kernel
       BitField : integer := 2;         --0=>no,       1=>yes,           2=>switchable with CPU(1) 
       
       BarrelShifter : integer := 2;    --0=>no,       1=>yes,           2=>switchable with CPU(1)  
-      MUL_Hardware : integer := 1      --0=>no,       1=>yes,  
+      MUL_Hardware : integer := 1;     --0=>no,  	1=>yes
+      REGFILE_EBR : integer range 0 to 1 := 0
    );
    port(
       CPU            : in std_logic_vector(1 downto 0):="01";  -- 00->68000  01->68010  11->68020

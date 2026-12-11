@@ -114,7 +114,8 @@ entity TG68KdotC_Kernel is
 		BitField : integer := 2;			--0=>no,			1=>yes,				2=>switchable with CPU(1) 
 		
 		BarrelShifter : integer := 1;		--0=>no,			1=>yes,				2=>switchable with CPU(1)  
-		MUL_Hardware : integer := 1		--0=>no,			1=>yes,  
+		MUL_Hardware : integer := 1;
+		REGFILE_EBR : integer range 0 to 1 := 0
 		);
 	port(clk						: in std_logic;
 		nReset					: in std_logic;			--low active
@@ -189,9 +190,6 @@ architecture logic of TG68KdotC_Kernel is
    
 	signal regin				: std_logic_vector(31 downto 0);
 	type   regfile_t is array(0 to 15) of std_logic_vector(31 downto 0);
-	signal regfile				: regfile_t := (OTHERS => (OTHERS => '0')); -- mikej stops sim X issues;
-	signal RDindex_A			: integer range 0 to 15;
-	signal RDindex_B			: integer range 0 to 15;
 	signal WR_AReg				: std_logic;
 
 
@@ -556,26 +554,96 @@ PROCESS (long_start, reg_QB, data_write_tmp, exec, data_read, data_write_mux, me
 -----------------------------------------------------------------------------
 -- Registerfile
 -----------------------------------------------------------------------------
-PROCESS (clk, regfile, RDindex_A, RDindex_B, exec)
+PROCESS (clk)
+BEGIN
+	IF rising_edge(clk) THEN
+		IF clkena_lw='1' THEN
+			rf_source_addrd <= rf_source_addr;
+			WR_AReg <= rf_dest_addr(3);
+			IF exec(to_USP)='1' THEN
+				USP <= reg_QA;
+			END IF;
+		END IF;
+	END IF;
+END PROCESS;
+
+regfile_logic : IF REGFILE_EBR=0 GENERATE
+	signal regfile : regfile_t := (OTHERS => (OTHERS => '0'));
+	signal RDindex_A, RDindex_B : integer range 0 to 15;
+BEGIN
+	reg_QA <= regfile(RDindex_A);
+	reg_QB <= regfile(RDindex_B);
+
+	PROCESS (clk)
 	BEGIN
-		reg_QA <= regfile(RDindex_A);
-		reg_QB <= regfile(RDindex_B);
 		IF rising_edge(clk) THEN
-		    IF clkena_lw='1' THEN
-				rf_source_addrd <= rf_source_addr;
-				WR_AReg <= rf_dest_addr(3);
-				RDindex_A <= conv_integer(rf_dest_addr(3 downto 0));
-				RDindex_B <= conv_integer(rf_source_addr(3 downto 0));
+			IF clkena_lw='1' THEN
+				RDindex_A <= conv_integer(rf_dest_addr);
+				RDindex_B <= conv_integer(rf_source_addr);
 				IF Wwrena='1' THEN
 					regfile(RDindex_A) <= regin;
 				END IF;
-				
-				IF exec(to_USP)='1' THEN
-					USP <= reg_QA;
-				END IF;	
 			END IF;
 		END IF;
 	END PROCESS;
+END GENERATE;
+
+regfile_block_ram : IF REGFILE_EBR=1 GENERATE
+	signal regfile_a, regfile_b : regfile_t := (OTHERS => (OTHERS => '0'));
+	attribute syn_ramstyle : string;
+	attribute syn_ramstyle of regfile_a, regfile_b : signal is "block_ram";
+	signal rf_read_a, rf_read_b, rf_forward_data : std_logic_vector(31 downto 0) := (OTHERS => '0');
+	signal rf_write_addr : std_logic_vector(3 downto 0) := (OTHERS => '0');
+	signal rf_write, rf_read_en_a, rf_read_en_b : std_logic;
+	signal rf_hit_a, rf_hit_b : std_logic := '0';
+BEGIN
+	reg_QA <= rf_forward_data WHEN rf_hit_a='1' ELSE rf_read_a;
+	reg_QB <= rf_forward_data WHEN rf_hit_b='1' ELSE rf_read_b;
+
+	-- The RAM captures the next read addresses as the previous destination is written.
+	-- Forward the new word and suppress any same-address read of the BSRAM.
+	rf_write <= '1' WHEN clkena_lw='1' AND Wwrena='1' ELSE '0';
+	rf_read_en_a <= clkena_lw WHEN Wwrena/='1' OR rf_dest_addr/=rf_write_addr ELSE '0';
+	rf_read_en_b <= clkena_lw WHEN Wwrena/='1' OR rf_source_addr/=rf_write_addr ELSE '0';
+
+	PROCESS (clk)
+	BEGIN
+		IF rising_edge(clk) THEN
+			IF rf_write='1' THEN
+				regfile_a(conv_integer(rf_write_addr)) <= regin;
+			END IF;
+			IF rf_read_en_a='1' THEN
+				rf_read_a <= regfile_a(conv_integer(rf_dest_addr));
+			END IF;
+		END IF;
+	END PROCESS;
+
+	PROCESS (clk)
+	BEGIN
+		IF rising_edge(clk) THEN
+			IF rf_write='1' THEN
+				regfile_b(conv_integer(rf_write_addr)) <= regin;
+			END IF;
+			IF rf_read_en_b='1' THEN
+				rf_read_b <= regfile_b(conv_integer(rf_source_addr));
+			END IF;
+		END IF;
+	END PROCESS;
+
+	PROCESS (clk)
+	BEGIN
+		IF rising_edge(clk) THEN
+			IF clkena_lw='1' THEN
+				rf_write_addr <= rf_dest_addr;
+				rf_hit_a <= NOT rf_read_en_a;
+				rf_hit_b <= NOT rf_read_en_b;
+				IF rf_write='1' THEN
+					rf_forward_data <= regin;
+				END IF;
+			END IF;
+		END IF;
+	END PROCESS;
+END GENERATE;
 
 -----------------------------------------------------------------------------
 -- Write Reg

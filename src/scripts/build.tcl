@@ -147,6 +147,7 @@ proc write_process_json { board } {
     lappend table [list "-mspi_jump"         "MSPI_JUMP" "bool" ]
     lappend table [list "-use_cpu_as_gpio"   "CPU" "bool" ]
     lappend table [list "-place_option"      "Place_Option" "str" ]
+    lappend table [list "-convert_sdp32_36_to_sdp16_18" "Convert_SDP32_36_to_SDP16_18" "bool"]
     lappend table [list "-route_option"      "Route_Option" "str" ]
 
     puts "NOTE Creating \"gowin_prj/impl/nanomig_${board}_process_config.json\""
@@ -404,8 +405,10 @@ if {$dev eq "nano20k"} {
 	# fx68k if tg68k is being included
 	set defines [lsearch -inline -all -not -exact $defines "ENABLE_FX68K"]
 	
-	lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "ENABLE_TURBO"
+	lappend defines "ENABLE_TG68K" "TG68K_REGFILE_EBR" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "ENABLE_TURBO"
 	lappend defines "NO_WS2812" "ENABLE_RAM32" "CHIPRAM_CACHE" "ENABLE_TG68K_MENU_ALL"
+
+	set_option_int -convert_sdp32_36_to_sdp16_18 0
 
 	# once tg68k is enabled add its timing constraints.
 	lappend sdc tang/primer25k/nanomig_tg68k.sdc
@@ -455,8 +458,10 @@ if {$dev eq "nano20k"} {
 	# remove the FX68K support to save some space
 	set defines [lsearch -inline -all -not -exact $defines "ENABLE_FX68K"]
 
-	lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "DENISE_EBR" "ENABLE_TURBO"
+	lappend defines "ENABLE_TG68K" "TG68K_REGFILE_EBR" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "DENISE_EBR" "ENABLE_TURBO"
 	lappend defines "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
+
+	set_option_int -convert_sdp32_36_to_sdp16_18 0
 
 	# once tg68k is enabled add its timing constraints
 	lappend sdc mistle/gw5a_25/nanomig_tg68k.sdc
