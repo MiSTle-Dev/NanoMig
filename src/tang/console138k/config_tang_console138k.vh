@@ -23,4 +23,5 @@
 `define ENABLE_HDMI
 `define PMOD1
 `define PMOD_HEX_DEBUG pmod1
+`define DENISE_BITPLANE_EBR
 `define XML_GZIP_LEN 1024

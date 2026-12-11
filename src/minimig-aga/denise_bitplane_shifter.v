@@ -32,7 +32,7 @@
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 
-`ifdef DENISE_EBR
+`ifdef DENISE_RAM
 
 module denise_bitplane_shifter
 (

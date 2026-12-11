@@ -27,7 +27,7 @@
 `define ENABLE_AGA
 `define CPU_SLOW14
 `define ENABLE_CACHE
-`define DENISE_EBR
+`define DENISE_RAM
 `define ENABLE_TURBO
 `define ENABLE_RAM32
 `define ENABLE_TG68K_MENU_ALL
@@ -36,4 +36,5 @@
 `define ENABLE_PA
 `define PMOD1
 `define PMOD_HEX_DEBUG pmod1
+`define DENISE_BITPLANE_EBR
 `define XML_GZIP_LEN 1024

@@ -311,7 +311,7 @@ if {$dev eq "nano20k"} {
 	set defines [lsearch -inline -all -not -exact $defines "ENABLE_FX68K"]
 	
 	lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "ENABLE_TURBO"
-	lappend defines "NO_WS2812" "DENISE_EBR" "DISABLE_TG68K_010" "ENABLE_TG68K_MENU_NO_010" "CHIPRAM_CACHE"
+	lappend defines "NO_WS2812" "DENISE_RAM" "DISABLE_TG68K_010" "ENABLE_TG68K_MENU_NO_010" "CHIPRAM_CACHE"
 	lappend defines "ENABLE_AT_MODEM"
 
 	# once tg68k is enabled add its timing constraints
@@ -407,6 +407,7 @@ if {$dev eq "nano20k"} {
 	set defines [lsearch -inline -all -not -exact $defines "ENABLE_FX68K"]
 	
 	lappend defines "ENABLE_TG68K" "TG68K_REGFILE_EBR" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "ENABLE_TURBO"
+	lappend defines "DENISE_RAM"
 	lappend defines "NO_WS2812" "ENABLE_RAM32" "CHIPRAM_CACHE" "ENABLE_TG68K_MENU_ALL"
 	lappend defines "ENABLE_AT_MODEM" "UART_FIFO_BSRAM"
 
@@ -460,7 +461,7 @@ if {$dev eq "nano20k"} {
 	# remove the FX68K support to save some space
 	set defines [lsearch -inline -all -not -exact $defines "ENABLE_FX68K"]
 
-	lappend defines "ENABLE_TG68K" "TG68K_REGFILE_EBR" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "DENISE_EBR" "ENABLE_TURBO"
+	lappend defines "ENABLE_TG68K" "TG68K_REGFILE_EBR" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "DENISE_RAM" "ENABLE_TURBO"
 	lappend defines "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
 	lappend defines "ENABLE_AT_MODEM" "UART_FIFO_BSRAM"
 
@@ -574,7 +575,7 @@ if {$dev eq "nano20k"} {
     lappend defines "DEFAULT_FLASH_ADDR  23'h300000"
     
     lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE"
-    lappend defines "DENISE_EBR" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
+    lappend defines "DENISE_RAM" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
     lappend defines "ENABLE_AT_MODEM"
 
     lappend sdc tang/mega138kpro/nanomig.sdc mistle/gw5a_25/nanomig_tg68k.sdc
@@ -631,7 +632,7 @@ if {$dev eq "nano20k"} {
 
     # This FPGA is big enough for fx68k + tg68k + AGA
     lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE"
-    lappend defines "DENISE_EBR" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
+    lappend defines "DENISE_RAM" "ENABLE_TURBO" "ENABLE_RAM32" "ENABLE_TG68K_MENU_ALL" "CHIPRAM_CACHE"
     lappend defines "ENABLE_AT_MODEM"
 
     lappend sdc tang/console60k/nanomig.sdc mistle/gw5a_25/nanomig_tg68k.sdc
@@ -697,6 +698,10 @@ if {$dev eq "nano20k"} {
 } else {
     puts "Error, unknown device $dev"
     exit 1
+}
+
+if {[string match "GW5A*" [lindex $device 0]]} {
+    lappend defines "DENISE_BITPLANE_EBR"
 }
 
 # To debug ram and/or rom problems, some internal rom and ram

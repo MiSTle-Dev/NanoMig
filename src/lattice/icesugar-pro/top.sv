@@ -15,7 +15,7 @@
 `define ENABLE_TG68K
 `define ENABLE_AGA
 //`define NO_WS2812    // drop the rgb status led to make room for cache + ide
-`define DENISE_EBR   // use the block ram based bitplane and sprite buffers
+`define DENISE_RAM   // use RAM-backed bitplane and sprite buffers
 // `define CPU_SLOW14   // run TG68K at 14MHz effective (A1200 speed) for timing closure
 `define ENABLE_CACHE
 `define CHIPRAM_CACHE
