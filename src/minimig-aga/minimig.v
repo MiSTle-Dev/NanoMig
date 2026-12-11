@@ -162,7 +162,7 @@ module minimig
 	input	      _cpu_reset_in,//m68k reset in
 	input [31:0]  nmi_addr, // m68k NMI address
 	output	      ovr, // NMI address decoding override
-	output reg    ovl, //kickstart overlay enable
+	output wire   ovl, //kickstart overlay enable
 
 	//sram pins
 	output [15:0] ram_data, // sram data bus
@@ -619,9 +619,6 @@ denise DENISE1
 );
 
 //instantiate cia A
-wire [3:0] porta_out;
-assign {_fire1_dat,_fire0_dat,_led} = porta_out[3:1];
-
 ciaa CIAA1
 (
 	.clk(clk),
@@ -638,7 +635,7 @@ ciaa CIAA1
 	.eclk(eclk[8]),
 	.irq(int2),
 	.porta_in({_fire1,_fire0,_ready,_track0,_wprot,_change}),
-	.porta_out(porta_out),
+	.porta_out({_fire1_dat,_fire0_dat,_led,ovl}),
 	.portb_in({_joy4[0],_joy4[1],_joy4[2],_joy4[3],_joy3[0],_joy3[1],_joy3[2],_joy3[3]}),
 	.kbd_mouse_type(kbd_mouse_type),
 	.kms_level(kms_level),
@@ -876,11 +873,6 @@ minimig_syscontrol CONTROL1
 	.mrst(rst_ext),
 	.reset(sys_reset)
 );
-
-always @(posedge clk) begin
-	if(~_cpu_reset | ~_cpu_reset_in)       ovl <= 1;
-	else if(sel_cia_a & (cpu_lwr|cpu_hwr)) ovl <= 0;
-end
 
 //-------------------------------------------------------------------------------------
 

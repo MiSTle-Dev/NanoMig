@@ -846,6 +846,8 @@ end
 // 100 - new command
 // 101 - data send/recv
 wire [5:0] ide_request;
+wire       ide_reset_ack = !reset && (ide_request[2:0] == 3'b110) &&
+                           (ide_exec == IDE_EXEC_IDLE) && !ide_busy;
 
 // IDE management signals   
 wire [15:0] ide_writedata;   
@@ -873,7 +875,7 @@ always @(posedge clk_sys, posedge reset) begin
       ide_io_size    <= 8'd1;
    end else begin // if (reset)
       
-      if(!ide_busy) begin      
+      if(!ide_busy && !ide_reset_ack) begin
 	   // check if the presence of drives has changed ...
 	   if(ide_reported != ide_present) begin
 
@@ -1307,7 +1309,9 @@ wire [15:0] ide_identify_data =
 	    //word 103 LBA-48
 	    16'h0000;
       
-wire [4:0] ide_address = { 1'b0,                                // only support ide0
+// A write to management register 5 clears the reset request and sets status.
+wire [4:0] ide_address = ide_reset_ack ? 5'd5 :
+                         { 1'b0,                                // only support ide0
 	   (ide_exec == IDE_EXEC_SET_CONFIG)?4'd6:              // config is management register 6
 	   (ide_exec == IDE_EXEC_SET_REGS)?ide_exec_cnt[4:1]:   // write registers via mgmt registers 0 .. 5
 	   (ide_exec == IDE_EXEC_GET_REGS)?ide_exec_cnt[4:1]:   // read -"-
@@ -1344,6 +1348,7 @@ wire [15:0] ide_config_data = { 8'h00,
 	    
 // multiplex data to be written to the ide management interface   
 assign ide_writedata =
+      ide_reset_ack ? ((|ide_present) ? 16'h40A0 : 16'h00A0) :
       (ide_exec == IDE_EXEC_SEND_IDENTIFY)?ide_identify_data:
       (ide_exec == IDE_EXEC_READ_SECTOR)?ide_payload_data:
       (ide_exec == IDE_EXEC_SEND_PAYLOAD)?ide_payload_data:
@@ -1394,7 +1399,7 @@ always @(posedge clk_sys) begin
 //     ide_readdataD <= ide_readdata;
 end
 
-wire ide_write = (!ide_exec_cnt[0] && (
+wire ide_write = ide_reset_ack || (!ide_exec_cnt[0] && (
      (ide_exec == IDE_EXEC_SET_CONFIG) || 
      (ide_exec == IDE_EXEC_SET_REGS) || 
      (ide_exec == IDE_EXEC_SEND_IDENTIFY))
