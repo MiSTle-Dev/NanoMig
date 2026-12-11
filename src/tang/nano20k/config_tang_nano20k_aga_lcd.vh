@@ -20,6 +20,7 @@
 `define DISABLE_TG68K_010
 `define ENABLE_TG68K_MENU_NO_010
 `define CHIPRAM_CACHE
+`define ENABLE_AT_MODEM
 `define ENABLE_LCD
 `define LCD_R 5
 `define LCD_G 6
@@ -27,5 +28,4 @@
 `define LCD_HS
 `define LCD_VS
 `define ENABLE_PA
-`define ENABLE_AT_MODEM
 `define XML_GZIP_LEN 1024
