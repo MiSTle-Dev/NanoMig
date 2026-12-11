@@ -1,6 +1,6 @@
 #!/bin/bash
 
-builds=("nano20k" "nano20k aga" "nano20k lcd" "nano20k aga lcd" "tp25k" "tp25k aga" "gw5a_25")
+builds=("nano20k" "nano20k aga" "nano20k lcd" "nano20k aga lcd" "tp25k" "tp25k aga" "gw5a_25" "gw5a_25 aga" "console60k" "mega138kpro")
 
 if [[ "$#" -eq 1 && "$1" = "all" ]]; then
    for i in "${builds[@]}"; do

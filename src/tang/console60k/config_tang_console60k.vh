@@ -1,6 +1,7 @@
 // config.vh for tang_console60k, auto generated, do not edit
 `define GOWIN
 `define ENABLE_FX68K
+`define ENABLE_KICKSWITCH
 `define LEDS 2
 `define RESET_N
 `define USER_N
@@ -31,8 +32,8 @@
 `define ENABLE_RAM32
 `define ENABLE_TG68K_MENU_ALL
 `define CHIPRAM_CACHE
+`define ENABLE_AT_MODEM
 `define ENABLE_PA
 `define PMOD1
 `define PMOD_HEX_DEBUG pmod1
-`define ENABLE_AT_MODEM
 `define XML_GZIP_LEN 1024
