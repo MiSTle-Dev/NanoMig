@@ -206,6 +206,24 @@ architecture logic of TG68K_ALU is
 	signal bs_C					: std_logic;  
 	signal bs_X					: std_logic;  
 
+	-- GowinSynthesis builds a copy of each of these shared datapath nets into
+	-- every consumer, which costs about 1200 LUTs on the nano20k AGA build.
+	-- syn_keep makes it keep the net once (GowinSynthesis User Guide SUG550,
+	-- "syn_keep"); it does not change the function.
+	attribute syn_keep : integer;
+	attribute syn_keep of OP1in : signal is 1;
+	attribute syn_keep of bs_shift_mod : signal is 1;
+	attribute syn_keep of bit_nr : signal is 1;
+	attribute syn_keep of result : signal is 1;
+	attribute syn_keep of BSout : signal is 1;
+	attribute syn_keep of bf_set2 : signal is 1;
+	attribute syn_keep of datareg : signal is 1;
+	attribute syn_keep of shifted_bitmask : signal is 1;
+	attribute syn_keep of unshifted_bitmask : signal is 1;
+	attribute syn_keep of result_bs : signal is 1;
+	attribute syn_keep of ALU : signal is 1;
+	attribute syn_keep of bits_out : signal is 1;
+	attribute syn_keep of div_quot : signal is 1;
 
 BEGIN
 -----------------------------------------------------------------------------
