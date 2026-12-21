@@ -368,6 +368,11 @@ architecture logic of TG68KdotC_Kernel is
 
 	signal micro_state		: micro_states;
 	signal next_micro_state	: micro_states;
+
+	-- see TG68K_ALU.vhd: shared nets kept once by GowinSynthesis (syn_keep)
+	attribute syn_keep : integer;
+	attribute syn_keep of OP2out : signal is 1;
+	attribute syn_keep of memaddr_a : signal is 1;
 	
 
 
