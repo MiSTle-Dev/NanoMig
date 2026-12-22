@@ -1005,6 +1005,10 @@ if {[lsearch -exact $defines "ENABLE_TG68K"] >= 0} {
     add_file_vhd tg68k/TG68K_ALU.vhd
     add_file_vhd tg68k/TG68KdotC_Kernel.vhd
 
+    if {"CPU_SLOW14" in $defines && "TG68K_REGFILE_EBR" in $defines} {
+        lappend sdc tg68k/regfile_block_ram.sdc
+    }
+
     if {[lsearch -exact $defines "ENABLE_CACHE"] >= 0} {
 	add_file_v minimig-aga/cpu_cache_new.v
 	add_file_v minimig-aga/dpram.v	
