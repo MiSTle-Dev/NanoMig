@@ -71,5 +71,9 @@ Zorro III support is required (2.0 or later). With Kickstart 1.3 use the 24 bit 
 The base addresses of the Zorro III boards are assigned by the Kickstart. The simulation in
 [sim/zorro3_test](../../../sim/zorro3_test) verifies the memory map.
 
+Tested on an Icepi-Zero XL: AmigaOS `Avail` reports 29360128 bytes (28MB) of fast ram, 8MB Zorro II
+plus 20MB Zorro III, with slow ram disabled.
+
 The 28MHz clock only just meets timing. Always check the timing report and, if needed, repeat
-place and route with other placement seeds.
+place and route with other placement seeds. With Diamond 3.14 one out of 11
+seeds (`-t 4`, 28.7MHz) met timing.
