@@ -401,6 +401,43 @@ assign cpu_clkena = (~cpu_req & tg68_armed) | chipready | ramready
 `endif
 
 `ifdef ENABLE_TG68K
+`ifdef ENABLE_FPU
+// MC68881 as coprocessor 1. The sequencer in tg68k_fpu runs the coprocessor
+// dialogue and uses the TG68K as its bus unit, so nothing changes on the
+// memory side of this wrapper.
+wire        cp_active, cp_ce, cp_ack, cp_super, cp_regwr, cp_done, cp_trap;
+wire [15:0] cp_opcode, cp_word1;
+wire [31:0] cp_opc_pc, cp_rdata, cp_reg, cp_addr, cp_wdata;
+wire  [1:0] cp_bus, cp_size;
+wire  [3:0] cp_regnr, cp_format;
+wire  [7:0] cp_vector;
+
+tg68k_fpu tg68k_fpu
+(
+  .clk(clk),
+  .reset(~reset | ~reset_out),
+  .cp_active(cp_active),
+  .cp_ce(cp_ce),
+  .cp_ack(cp_ack),
+  .cp_opcode(cp_opcode),
+  .cp_word1(cp_word1),
+  .cp_opc_pc(cp_opc_pc),
+  .cp_super(cp_super),
+  .cp_rdata(cp_rdata),
+  .cp_reg(cp_reg),
+  .cp_bus(cp_bus),
+  .cp_size(cp_size),
+  .cp_addr(cp_addr),
+  .cp_wdata(cp_wdata),
+  .cp_regnr(cp_regnr),
+  .cp_regwr(cp_regwr),
+  .cp_done(cp_done),
+  .cp_trap(cp_trap),
+  .cp_format(cp_format),
+  .cp_vector(cp_vector)
+);
+`endif
+
 TG68KdotC_Kernel
 `ifndef VERILATOR
 // verilator runs the verilog translated variant which doesn't support configuration but
@@ -446,6 +483,29 @@ cpu_inst_p
   .regin_out(),
   .CACR_out(cacr_p),
   .VBR_out(vbr_p)
+`ifdef ENABLE_FPU
+  ,
+  .cp_enable(1'b1),
+  .cp_active(cp_active),
+  .cp_ce(cp_ce),
+  .cp_ack(cp_ack),
+  .cp_opcode(cp_opcode),
+  .cp_word1(cp_word1),
+  .cp_opc_pc(cp_opc_pc),
+  .cp_super(cp_super),
+  .cp_rdata(cp_rdata),
+  .cp_reg(cp_reg),
+  .cp_bus(cp_bus),
+  .cp_size(cp_size),
+  .cp_addr(cp_addr),
+  .cp_wdata(cp_wdata),
+  .cp_regnr(cp_regnr),
+  .cp_regwr(cp_regwr),
+  .cp_done(cp_done),
+  .cp_trap(cp_trap),
+  .cp_format(cp_format),
+  .cp_vector(cp_vector)
+`endif
 );
 `endif
 
