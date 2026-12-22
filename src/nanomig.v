@@ -109,7 +109,11 @@ module nanomig (
    output	 _ram_oe,	 // sram output enable
 
    output	 fastram_sel,
+`ifdef ENABLE_Z3_32MB
+   output [24:1] fastram_addr,	 // 32MB
+`else
    output [23:1] fastram_addr,
+`endif
    output	 fastram_lds,
    output	 fastram_uds,
    input [15:0]	 fastram_dout,
@@ -431,7 +435,10 @@ wire        cache_cs = ram_sel & ~ram_ready;
 reg         cache_fill_ack;
 reg  [15:0] cache_fill_dat;
 
-`ifdef ENABLE_RAM32
+`ifdef ENABLE_Z3_32MB
+// the full 32MiB are cacheable
+localparam CACHE_ADDR_WIDTH = 25;
+`elsif ENABLE_RAM32
 // We need to extend address width for devices with more than
 // 8MiB SDRAM to make 8MiB FastRAM work properly.
 localparam CACHE_ADDR_WIDTH = 24;
@@ -573,14 +580,22 @@ always @(posedge clk_sys) begin
 end
 
 assign fastram_sel  = fastram_sel_r;
+`ifdef ENABLE_Z3_32MB
+assign fastram_addr = fastram_addr_r;
+`else
 assign fastram_addr = {{(24-CACHE_ADDR_WIDTH){1'b0}}, fastram_addr_r};
+`endif
 assign fastram_lds  = fastram_lds_r;
 assign fastram_uds  = fastram_uds_r;
 assign fastram_din  = fastram_din_r;
 assign fastram_wr   = fastram_wr_r;
 assign ram_dout     = cache_dat_r;
 `else
+`ifdef ENABLE_Z3_32MB
+assign fastram_addr = ram_addr[24:1];
+`else
 assign fastram_addr = ram_addr[23:1];
+`endif
 assign fastram_lds  = ram_lds;
 assign fastram_uds  = ram_uds;
 assign fastram_din  = ram_din;

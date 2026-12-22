@@ -129,12 +129,23 @@ reg       z3fast_ena;       // board has been configured
 reg [7:0] z3fast_base;      // A31..A24 as assigned by expansion.library
 wire      cpu32_eff  = cpu32_d & cpucfg[1];
 wire      sel_z3fast = z3fast_ena && (cpu_addr[31:24] == z3fast_base) && (cpu_addr[23:22] == 2'b00);
+`ifdef ENABLE_Z3_32MB
+// Devices with 32MiB of sdram get a second board in front of it, which maps
+// the entire upper half of the sdram ($1000000-$1FFFFFF) as 16MiB fast ram.
+reg       z3big_pending;
+reg       z3big_ena;
+reg [7:0] z3big_base;
+wire      sel_z3big  = z3big_ena && (cpu_addr[31:24] == z3big_base);
+`else
+wire      sel_z3big  = 1'b0;
+`endif
 `else
 wire      cpu32_eff  = 1'b0;
 wire      sel_z3fast = 1'b0;
+wire      sel_z3big  = 1'b0;
 `endif
 
-wire sel_zram   = sel_z3ram0 | sel_z3ram1 | sel_z2ram | sel_z3fast;
+wire sel_zram   = sel_z3ram0 | sel_z3ram1 | sel_z2ram | sel_z3fast | sel_z3big;
 
 `ifdef MISTER_DEPRECATED
 wire sel_dd  = (cpu_addr[31:16] == 16'h00DD) && (cpu_addr[15:13] == 'b010);
@@ -234,10 +245,12 @@ assign ramdat = sel_rtg ? {ramdout[7:0], ramdout[15:8]}  : ramdout;
 // 2MiB Fast RAM  80-9f => 80-9f;
 // All other bits passed through unmodified.
 
-assign ramaddr[28:24] = 5'b0;
+assign ramaddr[28:25] = 4'b0;
+assign ramaddr[24]    = sel_z3big;	// 16MiB Zorro III board -> $1000000-$1FFFFFF
 
 `ifdef ENABLE_RAM32
-assign ramaddr[23:21] = sel_z3fast ? {2'b11, cpu_addr[21]} :		// Z3 fast ram -> $C00000-$FFFFFF
+assign ramaddr[23:21] = sel_z3big ? cpu_addr[23:21] :
+			sel_z3fast ? {2'b11, cpu_addr[21]} :		// Z3 fast ram -> $C00000-$FFFFFF
 			(cpu_addr[23:21] == 3'b011) ? 3'b101 :	// $600000-$7FFFFF -> $A00000-$BFFFFF
 			(cpu_addr[23:21] == 3'b100) ? 3'b100 :	// $800000-$9FFFFF -> $800000-$9FFFFF
 			{1'b0, cpu_addr[22], cpu_addr[21] | cpu_addr[23]};	// $000000-$FFFFFF -> $000000-$7FFFFF
@@ -626,7 +639,12 @@ reg       ac_toccata;
 // the Zorro II board has a fixed base and must come first in the chain,
 // the Zorro III board follows (or comes alone without Zorro II fast ram)
 wire z2_ac     = |fastramcfg_d && |autocfg_card;
-wire z3fast_ac = z3fast_pending && !z2_ac;
+`ifdef ENABLE_Z3_32MB
+wire z3big_ac  = z3big_pending && !z2_ac;
+`else
+wire z3big_ac  = 1'b0;
+`endif
+wire z3fast_ac = z3fast_pending && !z2_ac && !z3big_ac;
 `else
 wire z2_ac     = |autocfg_card;
 `endif
@@ -695,21 +713,21 @@ always @(*) begin
 		end
 	end
 `ifdef ENABLE_Z3
-	else if (z3fast_ac) begin
-		// Zorro III fast ram, 16MiB slot with 4MiB logical size. All
+	else if (z3big_ac || z3fast_ac) begin
+		// Zorro III fast ram, 16MiB slot with 16MiB or 4MiB logical size. All
 		// registers except $00 and $02 are read inverted.
 		case (chip_addr[6:1])
 			6'b000000: autocfg_data = 4'b1010;	// $00: Zorro-III card, add mem, no ROM
 			6'b000001: autocfg_data = 4'b0000;	// $02: not chained, size 16MB (extended)
 			6'b000010: autocfg_data = 4'b1110;	// $04: ProductID=0x11
-			6'b000011: autocfg_data = 4'b1110;	// $06:
+			6'b000011: autocfg_data = z3big_ac ? 4'b1101 : 4'b1110;	// $06: (0x12 for the 16MB board)
 			6'b000100: autocfg_data = 4'b0000;	// $08: memory card, not silenceable, extended size, reserved
-			6'b000101: autocfg_data = 4'b0111;	// $0A: logical size 4MB (sub size code 1000)
+			6'b000101: autocfg_data = z3big_ac ? 4'b1111 : 4'b0111;	// $0A: logical size matches physical size or 4MB (sub size code 1000)
 			6'b001000: autocfg_data = 4'b1110;	// $10: Manufacturer ID: 0x139c
 			6'b001001: autocfg_data = 4'b1100;
 			6'b001010: autocfg_data = 4'b0110;
 			6'b001011: autocfg_data = 4'b0011;
-			6'b010011: autocfg_data = 4'b1101;	// $26: serial=2
+			6'b010011: autocfg_data = z3big_ac ? 4'b1100 : 4'b1101;	// $26: serial=3 or 2
 			default: ;
 		endcase
 	end
@@ -717,7 +735,7 @@ always @(*) begin
 end
 
 `ifdef ENABLE_Z3
-assign sel_autoconfig = chip_addr[23:16] == 8'b11101000 && (z2_ac || z3fast_ac); //$E80000 - $E8FFFF
+assign sel_autoconfig = chip_addr[23:16] == 8'b11101000 && (z2_ac || z3big_ac || z3fast_ac); //$E80000 - $E8FFFF
 `else
 assign sel_autoconfig = |fastramcfg_d && chip_addr[23:16] == 8'b11101000 && |autocfg_card; //$E80000 - $E8FFFF
 `endif
@@ -737,6 +755,11 @@ always @(posedge clk) begin
 		z3fast_pending <= cpu32_d & cpucfg[1];
 		z3fast_ena <= 0;
 		z3fast_base <= 8'h00;
+`ifdef ENABLE_Z3_32MB
+		z3big_pending <= cpu32_d & cpucfg[1];
+		z3big_ena <= 0;
+		z3big_base <= 8'h00;
+`endif
 `endif
 `ifdef ENABLE_TOCCATA
 		ac_toccata<=1'b0;
@@ -754,6 +777,17 @@ always @(posedge clk) begin
 		end else
 `endif
 `ifdef ENABLE_Z3
+`ifdef ENABLE_Z3_32MB
+		if (z3big_ac) begin
+			if (chip_addr[6:1] == 6'b100010) begin // Register 0x44, A31..A16 of the Zorro III base
+				z3big_base <= cpu_dout[15:8];
+				z3big_ena <= 1;
+				z3big_pending <= 0;
+			end else if (chip_addr[6:1] == 6'b100110) begin // Register 0x4c, shut up
+				z3big_pending <= 0;
+			end
+		end else
+`endif
 		if (z3fast_ac) begin
 			if (chip_addr[6:1] == 6'b100010) begin // Register 0x44, A31..A16 of the Zorro III base
 				z3fast_base <= cpu_dout[15:8];

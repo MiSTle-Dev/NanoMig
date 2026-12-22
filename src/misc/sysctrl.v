@@ -105,7 +105,10 @@ reg  [7:0] menu_rom_data;
 `endif
    
 reg [7:0] amiga_xml[`XML_GZIP_LEN];
-initial $readmemh("amiga_xml.hex", amiga_xml);
+`ifndef AMIGA_XML_HEX
+ `define AMIGA_XML_HEX "amiga_xml.hex"
+`endif
+initial $readmemh(`AMIGA_XML_HEX, amiga_xml);
 
 `ifdef ENABLE_RTC
 reg [7:0] rtc_cmd;
