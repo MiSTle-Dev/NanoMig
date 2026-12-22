@@ -1,6 +1,7 @@
 // do not edit, auto generated from:
 // mistle/gw5a_25/nanomig_common.sdc
 // mistle/gw5a_25/nanomig_tg68k.sdc
+// tg68k/regfile_block_ram.sdc
 // hdmi/video_mode.sdc
 
 create_clock -name clk85 -period 11.764 -waveform {0 5.882} [get_ports {O_sdram_clk}] -add
@@ -46,6 +47,15 @@ set_false_path -from [get_cells {sysctrl/system_cpu*}]
 // true two cycle paths
 set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_regs {*cpu_inst_p/*}] -setup -end 2
 set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_regs {*cpu_inst_p/*}] -hold -end 1
+// get_regs excludes the register file BSRAMs. Reads and writes require
+// clkena_lw, so CPU_SLOW14 leaves at least two clk28 cycles between accesses.
+// Keep the address and enable pins on their normal timing checks.
+set_multicycle_path -from [get_pins {*cpu_inst_p/regfile_block_ram.regfile_*/DO*}] -to [get_regs {*cpu_inst_p/*}] -setup -end 2
+set_multicycle_path -from [get_pins {*cpu_inst_p/regfile_block_ram.regfile_*/DO*}] -to [get_regs {*cpu_inst_p/*}] -hold -end 1
+set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_pins {*cpu_inst_p/regfile_block_ram.regfile_*/DI*}] -setup -end 2
+set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_pins {*cpu_inst_p/regfile_block_ram.regfile_*/DI*}] -hold -end 1
+set_multicycle_path -from [get_pins {*cpu_inst_p/regfile_block_ram.regfile_*/DO*}] -to [get_pins {*cpu_inst_p/regfile_block_ram.regfile_*/DI*}] -setup -end 2
+set_multicycle_path -from [get_pins {*cpu_inst_p/regfile_block_ram.regfile_*/DO*}] -to [get_pins {*cpu_inst_p/regfile_block_ram.regfile_*/DI*}] -hold -end 1
 // Agnus supplies PAL/NTSC, the long-field flag, interlace, and native raster timing to HDMI.
 set_false_path -from [get_regs {*minimig/AGNUS1/bc1/display_pal*}] -to [get_regs {hdmi/*}]
 set_false_path -from [get_regs {*minimig/AGNUS1/bc1/long_frame*}] -to [get_regs {hdmi/*}]
