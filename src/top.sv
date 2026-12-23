@@ -313,6 +313,7 @@ wire       osd_floppy_wrprot;
 wire       osd_ide_enable;
 wire [2:0] osd_chipset;         // 0=OCS-A500, 1=OCS-A1000, 2=ECS, 6=AGA
 wire [1:0] osd_cpu;             // 00=68000, 01=68010, 11=68020
+wire       osd_cpu32;           // 68020 with full 32 bit address bus
 wire       osd_video_mode;      // PAL (0=PAL, 1=NTSC)
 wire [1:0] osd_video_screen;    // 0=standard, 1=overscan, 2=wide screen (jailbars)
 wire [1:0] osd_video_filter;
@@ -744,6 +745,9 @@ sysctrl #(
 	.system_ide_enable(osd_ide_enable),
 	.system_chipset(osd_chipset),
 	.system_cpu(osd_cpu),
+`ifdef ENABLE_Z3
+	.system_cpu32(osd_cpu32),
+`endif
 	.system_video_mode(osd_video_mode),
 	.system_video_screen(osd_video_screen),
 	.system_video_filter(osd_video_filter),
@@ -999,6 +1003,9 @@ nanomig nanomig
  .memory_config(memory_config),
  .fastram_config(fastram_config),
  .cpu_config(cpu_config),
+`ifdef ENABLE_Z3
+ .cpu32(osd_cpu32),
+`endif
  .chipset_config(chipset_config),
  .floppy_config(floppy_config),
  .video_config(video_config),

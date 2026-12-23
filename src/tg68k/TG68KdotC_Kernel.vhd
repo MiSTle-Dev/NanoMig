@@ -145,7 +145,29 @@ entity TG68KdotC_Kernel is
 		skipFetch				: out std_logic;
 		regin_out				: out std_logic_vector(31 downto 0);
 		CACR_out					: out std_logic_vector( 3 downto 0);
-		VBR_out					: out std_logic_vector(31 downto 0)
+		VBR_out					: out std_logic_vector(31 downto 0);
+-- external coprocessor sequencer (coprocessor ID 1), see tg68k_fpu.sv
+-- While cp_active is high the sequencer owns the bus unit and the register file.
+		cp_enable				: in std_logic := '0';							-- 0: coprocessor instructions take the F-line trap
+		cp_active				: out std_logic;									-- sequencer owns the CPU
+		cp_ce						: out std_logic;									-- CPU takes the sequencer's request in this clock
+		cp_ack					: out std_logic;									-- memory access done, cp_rdata valid
+		cp_opcode				: out std_logic_vector(15 downto 0);
+		cp_word1					: out std_logic_vector(15 downto 0);		-- word after the opcode
+		cp_opc_pc				: out std_logic_vector(31 downto 0);		-- address of the opcode
+		cp_super					: out std_logic;
+		cp_rdata					: out std_logic_vector(31 downto 0);
+		cp_reg					: out std_logic_vector(31 downto 0);
+		cp_bus					: in std_logic_vector(1 downto 0) := "01";	-- same coding as busstate
+		cp_size					: in std_logic_vector(1 downto 0) := "00";	-- 00 byte, 01 word, 10 long
+		cp_addr					: in std_logic_vector(31 downto 0) := (others => '0');	-- access address, new PC with cp_done
+		cp_wdata					: in std_logic_vector(31 downto 0) := (others => '0');	-- memory or register write data
+		cp_regnr					: in std_logic_vector(3 downto 0) := (others => '0');
+		cp_regwr					: in std_logic := '0';
+		cp_done					: in std_logic := '0';
+		cp_trap					: in std_logic := '0';							-- with cp_done: take exception cp_vector
+		cp_format				: in std_logic_vector(3 downto 0) := (others => '0');	-- stack frame 0, 2 or 9
+		cp_vector				: in std_logic_vector(7 downto 0) := (others => '0')
 		);
 end TG68KdotC_Kernel;
 
@@ -367,6 +389,9 @@ architecture logic of TG68KdotC_Kernel is
 	signal exec					: bit_vector(lastOpcBit downto 0);
 
 	signal micro_state		: micro_states;
+	signal cp_own				: std_logic;	-- coprocessor sequencer active
+	signal cp_finish			: std_logic;	-- sequencer returns control
+	signal cp_trapped			: std_logic;	-- coprocessor exception being taken
 	signal next_micro_state	: micro_states;
 
 	-- see TG68K_ALU.vhd: shared nets kept once by GowinSynthesis (syn_keep)
@@ -451,6 +476,18 @@ ALU: TG68K_ALU
 	busstate <= state;
 	nResetOut <= '0' WHEN exec(opcRESET)='1' ELSE '1';
 	Reset <= NOT syncReset(3);
+
+	cp_own <= '1' WHEN micro_state=cp_wait OR micro_state=cp_mem ELSE '0';
+	cp_finish <= '1' WHEN micro_state=cp_wait AND cp_done='1' ELSE '0';
+	cp_active <= cp_own;
+	cp_ce <= clkena_lw WHEN micro_state=cp_wait ELSE '0';
+	cp_ack <= clkena_lw WHEN micro_state=cp_mem ELSE '0';
+	cp_opcode <= opcode;
+	cp_word1 <= last_opc_read;
+	cp_opc_pc <= exe_pc;
+	cp_super <= SVmode;
+	cp_rdata <= data_read;
+	cp_reg <= reg_QA;
 
 	-- does shift for byte access. note active low me
 	-- should produce address error on 68000
@@ -653,7 +690,7 @@ END GENERATE;
 -----------------------------------------------------------------------------
 -- Write Reg
 -----------------------------------------------------------------------------
-PROCESS (OP1in, reg_QA, Regwrena_now, Bwrena, Lwrena, exe_datatype, WR_AReg, movem_actiond, exec, ALUout, memaddr, memaddr_a, ea_only, USP, movec_data)
+PROCESS (cp_own, cp_regwr, cp_wdata, OP1in, reg_QA, Regwrena_now, Bwrena, Lwrena, exe_datatype, WR_AReg, movem_actiond, exec, ALUout, memaddr, memaddr_a, ea_only, USP, movec_data)
 	BEGIN
 		regin <= ALUout;
 		IF exec(save_memaddr)='1' THEN
@@ -664,6 +701,9 @@ PROCESS (OP1in, reg_QA, Regwrena_now, Bwrena, Lwrena, exe_datatype, WR_AReg, mov
 			regin <= USP;	
 		ELSIF exec(movec_rd)='1' THEN
 			regin <= movec_data;
+		END IF;
+		IF cp_own='1' THEN
+			regin <= cp_wdata;
 		END IF;
 		
 		IF Bwrena='1' THEN
@@ -676,7 +716,10 @@ PROCESS (OP1in, reg_QA, Regwrena_now, Bwrena, Lwrena, exe_datatype, WR_AReg, mov
 		Bwrena <= '0';
 		Wwrena <= '0';
 		Lwrena <= '0';
-		IF exec(presub)='1' OR exec(postadd)='1' OR exec(changeMode)='1' THEN		-- -(An)+
+		IF cp_own='1' THEN
+			Wwrena <= to_bit(cp_regwr);
+			Lwrena <= '1';
+		ELSIF exec(presub)='1' OR exec(postadd)='1' OR exec(changeMode)='1' THEN		-- -(An)+
 			Wwrena <= '1';
 			Lwrena <= '1';
 		ELSIF Regwrena_now='1' THEN		--dbcc	
@@ -699,9 +742,11 @@ PROCESS (OP1in, reg_QA, Regwrena_now, Bwrena, Lwrena, exe_datatype, WR_AReg, mov
 -----------------------------------------------------------------------------
 -- set dest regaddr
 -----------------------------------------------------------------------------
-PROCESS (opcode, rf_source_addrd, brief, setstackaddr, dest_hbits, dest_areg, dest_LDRareg, data_is_source, sndOPC, exec, set, dest_2ndHbits, dest_2ndLbits, dest_LDRHbits, dest_LDRLbits, last_data_read)
+PROCESS (cp_own, cp_finish, cp_regnr, opcode, rf_source_addrd, brief, setstackaddr, dest_hbits, dest_areg, dest_LDRareg, data_is_source, sndOPC, exec, set, dest_2ndHbits, dest_2ndLbits, dest_LDRHbits, dest_LDRLbits, last_data_read)
 	BEGIN
-		IF exec(movem_action) ='1' THEN
+		IF cp_own='1' AND cp_finish='0' THEN
+			rf_dest_addr <= cp_regnr;
+		ELSIF exec(movem_action) ='1' THEN
 			rf_dest_addr <= rf_source_addrd;
 		ELSIF set(briefext)='1' THEN
 			rf_dest_addr <= brief(15 downto 12);
@@ -865,7 +910,9 @@ PROCESS (clk)
 					ea_data <= last_data_read;
 				END IF;	
 				
-				IF writePC='1' THEN
+				IF cp_own='1' THEN
+					data_write_tmp <= cp_wdata;
+				ELSIF writePC='1' THEN
 					data_write_tmp <= TG68_PC;
 				ELSIF exec(writePC_add)='1' THEN
 					data_write_tmp <= TG68_PC_add;
@@ -874,11 +921,15 @@ PROCESS (clk)
 					data_write_tmp <= exe_pc; --TH
 					useStackframe2<='1';
 					writePCnext <= trap_trap OR trap_trapv OR exec(trap_chk) OR Z_error;
+				elsif micro_state = cp_trap9a or micro_state = cp_trap9b then
+					data_write_tmp <= (others => '0');		-- internal registers of stack frame 9
 				elsif micro_state = trap0 then
 		  -- this is only active for 010+ since in 000 writePC is
 		  -- true in state trap0
 --					if trap_trace='1' or set_exec(opcTRAPV)='1' or Z_error='1' then
-					IF	useStackframe2='1' THEN
+					IF cp_trapped='1' THEN
+						data_write_tmp(15 downto 0) <= cp_format & trap_vector(11 downto 0);
+					ELSIF	useStackframe2='1' THEN
 						-- stack frame format #2
 						data_write_tmp(15 downto 0) <= "0010" & trap_vector(11 downto 0); --TH
 					else
@@ -976,6 +1027,9 @@ PROCESS (clk, setdisp, memaddr_a, briefdata, memaddr_delta, setdispbyte, datatyp
 				IF trap_1111='1' THEN
 					trap_vector(9 downto 0) <= "00" & X"2C";
 				END IF;	
+				IF cp_finish='1' AND cp_trap='1' THEN
+					trap_vector(9 downto 0) <= cp_vector & "00";
+				END IF;
 				IF trap_trap='1' THEN
 					trap_vector(9 downto 0) <= "0010" & opcode(3 downto 0) & "00";
 				END IF;	
@@ -1023,6 +1077,8 @@ PROCESS (clk, setdisp, memaddr_a, briefdata, memaddr_delta, setdispbyte, datatyp
 				memaddr_delta_regb <= (others => '0');
 				IF memmaskmux(3)='0' OR exec(mem_addsub)='1' THEN
 					memaddr_delta_rega <= addsub_q;
+				ELSIF cp_own='1' THEN
+					memaddr_delta_rega <= cp_addr;
 				ELSIF set(restore_ADDR)='1' THEN
 					memaddr_delta_rega <= tmp_TG68_PC;
 				ELSIF exec(direct_delta)='1' THEN
@@ -1160,7 +1216,9 @@ PROCESS (clk, IPL, setstate, addrvalue, state, exec_write_back, set_direct_data,
 --					IF wbmemmask(5 downto 4)="11" THEN	
 --						wbmemmask <= memmask;
 --					END IF;
-					IF exec(directPC)='1' THEN
+					IF cp_finish='1' THEN
+						TG68_PC <= cp_addr;
+					ELSIF exec(directPC)='1' THEN
 						TG68_PC <= data_read;
 					ELSIF exec(ea_to_pc)='1' THEN
 						TG68_PC <= addr;
@@ -1444,6 +1502,7 @@ PROCESS (clk, Reset, FlagsSR, last_data_read, OP2out, exec)
 				preSVmode <= '1';
 				FlagsSR <= "00100111";
 				make_trace <= '0';
+				cp_trapped <= '0';
 			ELSIF clkena_lw = '1' THEN
 				IF setopcode='1' THEN
 					make_trace <= FlagsSR(7);
@@ -1456,6 +1515,13 @@ PROCESS (clk, Reset, FlagsSR, last_data_read, OP2out, exec)
 				IF trap_berr='1' OR trap_illegal='1' OR trap_addr_error='1' OR trap_priv='1' OR trap_1010='1' OR trap_1111='1' THEN
 					make_trace <= '0';
 					FlagsSR(7) <= '0';
+				END IF;
+				IF cp_finish='1' AND cp_trap='1' THEN
+					cp_trapped <= '1';
+					make_trace <= '0';
+					FlagsSR(7) <= '0';
+				ELSIF setendOPC='1' THEN
+					cp_trapped <= '0';
 				END IF;
 				IF set(changeMode)='1' THEN
 					preSVmode <= NOT preSVmode;
@@ -1495,7 +1561,7 @@ PROCESS (clk, Reset, FlagsSR, last_data_read, OP2out, exec)
 -----------------------------------------------------------------------------
 -- decode opcode
 -----------------------------------------------------------------------------
-PROCESS (clk, cpu, OP1out, OP2out, opcode, exe_condition, nextpass, micro_state, decodeOPC, state, setexecOPC, Flags, FlagsSR, direct_data, build_logical,
+PROCESS (clk, cp_enable, cp_bus, cp_size, cp_done, cp_trap, cp_format, cp_trapped, cpu, OP1out, OP2out, opcode, exe_condition, nextpass, micro_state, decodeOPC, state, setexecOPC, Flags, FlagsSR, direct_data, build_logical,
 		 build_bcd, set_Z_error, trapd, movem_run, last_data_read, set, set_V_Flag, z_error, trap_trace, trap_interrupt,
 		 SVmode, preSVmode, stop, long_done, ea_only, setstate, addrvalue, execOPC, exec_write_back, exe_datatype,
 		 datatype, interrupt, c_out, trapmake, rot_cnt, brief, addr, trap_trapv, last_data_in, use_VBR_Stackframe,
@@ -3177,7 +3243,12 @@ PROCESS (clk, cpu, OP1out, OP2out, opcode, exe_condition, nextpass, micro_state,
 --				
 ---- 1111 ----------------------------------------------------------------------------		
 			WHEN "1111" =>
-				IF cpu(1)='1' AND opcode(8 downto 6)="100" THEN --cpSAVE
+				IF cp_enable='1' AND cpu(1)='1' AND opcode(11 downto 9)="001" THEN	-- coprocessor 1: hand over to the sequencer
+					IF decodeOPC='1' THEN
+						setstate <= "01";
+						next_micro_state <= cp_wait;
+					END IF;
+				ELSIF cpu(1)='1' AND opcode(8 downto 6)="100" THEN --cpSAVE
 					IF opcode(5 downto 4)/="00" AND opcode(5 downto 3)/="011" AND
 					   (opcode(5 downto 3)/="111" OR opcode(2 downto 1)="00") THEN --ea illegal modes
 						IF opcode(11 downto 9)/="000" THEN
@@ -3778,6 +3849,43 @@ PROCESS (clk, cpu, OP1out, OP2out, opcode, exe_condition, nextpass, micro_state,
 					set(ea_data_OP2) <= '1';
 					
 -- paste and copy form TH	---------	
+				WHEN cp_wait =>		-- coprocessor sequencer owns the CPU
+					IF cp_done='0' THEN
+						setstate <= cp_bus;
+						set_datatype <= cp_size;
+						IF cp_bus="01" THEN
+							next_micro_state <= cp_wait;
+						ELSE
+							next_micro_state <= cp_mem;
+						END IF;
+					ELSIF cp_trap='0' THEN		-- refetch at the new PC
+						next_micro_state <= nop;
+					ELSE
+						IF preSVmode='0' THEN
+							set(changeMode) <= '1';
+						END IF;
+						setstate <= "01";
+						IF cp_format(3)='1' THEN
+							next_micro_state <= cp_trap9a;
+						ELSIF cp_format(1)='1' THEN
+							next_micro_state <= trap00;
+						ELSE
+							next_micro_state <= trap0;
+						END IF;
+					END IF;
+				WHEN cp_mem =>			-- access running
+					setstate <= "01";
+					next_micro_state <= cp_wait;
+				WHEN cp_trap9a|cp_trap9b =>	-- internal registers of stack frame 9
+					set(presub) <= '1';
+					setstackaddr <='1';
+					setstate <= "11";
+					datatype <= "10";
+					IF micro_state=cp_trap9a THEN
+						next_micro_state <= cp_trap9b;
+					ELSE
+						next_micro_state <= trap00;
+					END IF;
 				WHEN trap00 =>          -- TRAP format #2
 					next_micro_state <= trap0;
 					set(presub) <= '1';
@@ -3803,7 +3911,7 @@ PROCESS (clk, cpu, OP1out, OP2out, opcode, exe_condition, nextpass, micro_state,
 					END IF;
 
 				WHEN trap1 =>		-- TRAP
-					IF trap_interrupt='1' OR trap_trace='1' THEN
+					IF trap_interrupt='1' OR trap_trace='1' OR cp_trapped='1' THEN
 						writePC <= '1';
 					END IF;
 					set(presub) <= '1';
@@ -3899,10 +4007,26 @@ PROCESS (clk, cpu, OP1out, OP2out, opcode, exe_condition, nextpass, micro_state,
 						set(postadd) <= '1';
 						setstackaddr <= '1';
 						next_micro_state <= rte5;
+					elsif last_data_in(15 downto 12)="1001" then	-- coprocessor mid-instruction frame, 6 more words
+						setstate <= "10";
+						datatype <= "10";
+						set(postadd) <= '1';
+						setstackaddr <= '1';
+						next_micro_state <= rte9a;
 					else
 						datatype <= "01";
 						next_micro_state <= nop;
 					end if;
+				WHEN rte9a|rte9b =>
+					setstate <= "10";
+					datatype <= "10";
+					set(postadd) <= '1';
+					setstackaddr <= '1';
+					IF micro_state=rte9a THEN
+						next_micro_state <= rte9b;
+					ELSE
+						next_micro_state <= rte5;
+					END IF;
 				WHEN rte5 =>            -- RTE
 					next_micro_state <= nop;
 -------------------------------------

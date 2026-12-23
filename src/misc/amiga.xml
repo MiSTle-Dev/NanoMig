@@ -43,12 +43,20 @@
 	<listentry label="68000" value="0"/>
 	<listentry label="68010" value="1"/>
 	<listentry label="68020" value="2"/>
-      </list>
       <!--END-->
       <!--IS TG68K_MENU_NO_010 -->
       <list label="CPU:" id="T" default="1" action="reset">
 	<listentry label="68000" value="0"/>
 	<listentry label="68020" value="1"/>
+      <!--END-->
+      <!-- full 32 bit 68020 with 4MB Zorro III fast ram, needs one of the CPU lists above -->
+      <!--IS Z3 -->
+	<listentry label="68020 32bit" value="3"/>
+      <!--END-->
+      <!--IS TG68K_MENU_ALL -->
+      </list>
+      <!--END-->
+      <!--IS TG68K_MENU_NO_010 -->
       </list>
       <!--END-->
       <list label="Chipset:" id="C" default="2" action="reset">

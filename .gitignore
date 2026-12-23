@@ -12,3 +12,4 @@ impl/temp/**
 impl/pnr/**
 
 src/misc/amiga_xml.hex
+sim/zorro3_test/obj

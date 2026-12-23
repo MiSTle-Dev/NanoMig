@@ -169,6 +169,7 @@ wire       osd_ide_enable;
 `endif
 wire [2:0] osd_chipset;         // 0=OCS-A500, 1=OCS-A1000, 2=ECS, 6=AGA
 wire [1:0] osd_cpu;             // 00=68000, 01=68010, 11=68020
+wire       osd_cpu32;           // 68020 with full 32 bit address bus and Zorro III fast ram
 wire       osd_video_mode;      // PAL (0=PAL, 1=NTSC)
 wire [1:0] osd_video_screen;    // 0=standard, 1=overscan, 2=wide screen (jailbars)
 wire [1:0] osd_video_filter;
@@ -490,6 +491,7 @@ sysctrl #(
 `endif
         .system_chipset(osd_chipset),
         .system_cpu(osd_cpu),
+        .system_cpu32(osd_cpu32),
         .system_video_mode(osd_video_mode),
         .system_video_screen(osd_video_screen),
         .system_video_filter(osd_video_filter),
@@ -619,7 +621,12 @@ wire        ram_refresh;
 wire [47:0] chip48_din;
 
 wire fastram_sel;
-wire [23:1] fastram_addr;
+`ifdef ENABLE_Z3_32MB
+localparam FASTRAM_ADDR_WIDTH = 24;  // cpu can reach all 32MB
+`else
+localparam FASTRAM_ADDR_WIDTH = 23;
+`endif
+wire [FASTRAM_ADDR_WIDTH:1] fastram_addr;
 wire fastram_lds;
 wire fastram_uds;
 wire [15:0] fastram_dout;
@@ -671,6 +678,9 @@ nanomig nanomig
  .memory_config(memory_config),
  .fastram_config(fastram_config),
  .cpu_config(cpu_config),
+`ifdef ENABLE_Z3
+ .cpu32(osd_cpu32),
+`endif
  .chipset_config(chipset_config),
  .floppy_config(floppy_config),
  .video_config(video_config),
@@ -906,6 +916,7 @@ localparam CHIP48_BURST = 0
 
 sdram #(
 	.SYNC_DELAY(2),
+	.P2_ADDR_WIDTH(FASTRAM_ADDR_WIDTH),
     .CHIP48_BURST(CHIP48_BURST)   // the wide 64 bit fetch AGA or cache needs
 ) sdram (
 	.sd_data    ( IO_sdram_dq   ), // 14 bit bidirectional data bus
@@ -938,7 +949,7 @@ sdram #(
 	.p2_din     ( fastram_din    ), // data input from cpu
 	.p2_dout    ( fastram_dout   ),
 	.p2_dout48  ( fastram_dout48 ), // wide read data for the cache line fills
-	.p2_addr    ( fastram_addr   ), // 23 bit word address
+	.p2_addr    ( fastram_addr   ), // 23 or 24 bit word address
 	.p2_ds      ( fastram_be     ), // upper/lower data strobe
 	.p2_cs      ( fastram_sel    ), // cpu requests read/wrie
 	.p2_we      ( fastram_wr     ), // cpu requests write

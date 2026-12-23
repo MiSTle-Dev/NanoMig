@@ -51,6 +51,7 @@ module sdram #(
   parameter RAM_CLOCK_SPEED  = 85_000_000,
   parameter SYNC_CLOCK_SPEED =  7_080_000,
   parameter CHIP48_BURST = 0,
+  parameter P2_ADDR_WIDTH = 23, // cpu word address bits, 24 for a full 32MB
   parameter SYNC_DELAY = 3,  // delay higher than 4 breaks FX68K build
   parameter ACK_DELAY = 1
 ) (
@@ -87,7 +88,7 @@ module sdram #(
   output reg  [15:0] p2_dout,   // data output to cpu
   output reg  [47:0] p2_dout48, // upper 48 bits of a 64 bit aligned cpu read
 
-  input  wire [22:0] p2_addr,  // 23 bit word address
+  input  wire [P2_ADDR_WIDTH-1:0] p2_addr,  // 23 (or 24) bit word address
   input  wire  [1:0] p2_ds,    // upper/lower data strobe
   input  wire        p2_cs,    // cpu requests read/wrie
   input  wire        p2_we,    // cpu requests write
@@ -111,7 +112,7 @@ localparam MODE = {3'b0, NO_WRITE_BURST, OP_MODE, CAS_LATENCY, ACCESS_TYPE, BURS
 localparam ADDR_BASE = WIDTH32 ? 1 : 0;
 
 wire [31:0]    addr32 = { {(10+ADDR_BASE){1'b0}},    addr[21:ADDR_BASE]};
-wire [31:0] p2_addr32 = { {( 9+ADDR_BASE){1'b0}}, p2_addr[22:ADDR_BASE]};
+wire [31:0] p2_addr32 = { {(32-P2_ADDR_WIDTH+ADDR_BASE){1'b0}}, p2_addr[P2_ADDR_WIDTH-1:ADDR_BASE]};
 
 reg addr_0;
 
