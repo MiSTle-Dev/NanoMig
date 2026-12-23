@@ -299,10 +299,15 @@ always @(posedge clk) begin
   sd_cmd <= CMD_NOP;
   sd_dq  <= 0;
 
+  // The address only matters together with a command. Setting it in every
+  // clock lets the registers be placed in the IO cells of the pins.
+  sd_addr <= sd_addr_cas;
+
   case (state)
     STATE_INIT: begin
       sdram_port <= PORT_IDLE;
       refreshcnt <= SYNC_CYCLES_PER_REFRESH[REFRESHCNT_MAX_WIDTH-1:0];
+      sd_addr    <= MODE;
 
       if (init_counter == CLOCK_CYCLES_UNTIL_INIT_PRECHARGE[INIT_COUNTER_WIDTH-1:0]) begin
         sd_cmd <= CMD_PRECHARGE;
@@ -312,14 +317,16 @@ always @(posedge clk) begin
       end else if (init_counter == CLOCK_CYCLES_UNTIL_REFRESH1_END[INIT_COUNTER_WIDTH-1:0]) begin
         sd_cmd <= CMD_AUTO_REFRESH;
       end else if (init_counter == CLOCK_CYCLES_UNTIL_REFRESH2_END[INIT_COUNTER_WIDTH-1:0]) begin
-        sd_cmd  <= CMD_LOAD_MODE;
-        sd_addr <= MODE;
+        sd_cmd <= CMD_LOAD_MODE;
       end
     end
     STATE_RAS: begin
-      if (cs) begin
+      if (cs)
         sd_addr <= addr32[RAS_WIDTH+CAS_WIDTH-1:CAS_WIDTH];
+      else
+        sd_addr <= p2_addr32[RAS_WIDTH+CAS_WIDTH-1:CAS_WIDTH];
 
+      if (cs) begin
         sd_addr_cas[RAS_WIDTH-1:0] <= {RAS_WIDTH{1'b0}};
         sd_addr_cas[CAS_WIDTH-1:0] <= addr32[CAS_WIDTH-1:0];
         sd_addr_cas[10] <= 1'b1;  // precharge
@@ -333,8 +340,6 @@ always @(posedge clk) begin
         addr_0  <= addr[0];
 
       end else if (p2_cs) begin
-        sd_addr <= p2_addr32[RAS_WIDTH+CAS_WIDTH-1:CAS_WIDTH];
-
         sd_addr_cas[RAS_WIDTH-1:0] <= {RAS_WIDTH{1'b0}};
         sd_addr_cas[CAS_WIDTH-1:0] <= p2_addr32[CAS_WIDTH-1:0];
         sd_addr_cas[10] <= 1'b1;  // precharge
@@ -369,8 +374,6 @@ always @(posedge clk) begin
       end
     end
     STATE_CAS: begin
-      sd_addr <= sd_addr_cas;
-
       case (sdram_port)
         PORT_1: begin
           sd_cmd <= ram_we ? CMD_WRITE : CMD_READ;

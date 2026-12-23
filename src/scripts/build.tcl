@@ -291,6 +291,10 @@ if {$dev eq "nano20k"} {
     # there's an internal bl616 on this board
     lappend defines "INTERNAL_COMPANION"
     
+    # the flash's chip select and data outputs are registered in the IO
+    # cells, see the limits for them in nanomig_common.sdc
+    lappend defines "FLASH_PIN_REG"
+
     # lappend defines "ENABLE_KICKSWITCH"
 
     # only IDE0 is currently being used

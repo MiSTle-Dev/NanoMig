@@ -1364,8 +1364,13 @@ assign mspi_clk = clk_85m_shifted;
 `endif
    
 flash #(
+`ifdef FLASH_PIN_REG
+		.PIN_REG(1),
+`endif
 `ifdef FLASH_READ_DELAY
 		.READ_DELAY(`FLASH_READ_DELAY)
+`else
+		.READ_DELAY(0)
 `endif
 ) 
 flash (
