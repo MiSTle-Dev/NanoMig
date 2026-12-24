@@ -163,6 +163,9 @@ module minimig
 	input [31:0]  nmi_addr, // m68k NMI address
 	output	      ovr, // NMI address decoding override
 	output wire   ovl, //kickstart overlay enable
+`ifdef QSPI_KICKSTART
+	input	      kick_nrdy, // the kickstart word being read is not there yet
+`endif
 
 	//sram pins
 	output [15:0] ram_data, // sram data bus
@@ -667,6 +670,18 @@ ciab CIAB1
 );
 assign fdd_step_n = _step;
 
+// the cpu's bus cycle waits while the addressed device isn't ready
+`ifdef ENABLE_IDE
+wire ide_nrdy = gayle_nrdy & rd_cyc;
+`else
+wire ide_nrdy = 1'b0;
+`endif
+`ifdef QSPI_KICKSTART
+wire cpu_nrdy = ide_nrdy | kick_nrdy;
+`else
+wire cpu_nrdy = ide_nrdy;
+`endif
+
 //instantiate cpu bridge
 minimig_m68k_bridge CPU1 
 (
@@ -681,11 +696,7 @@ minimig_m68k_bridge CPU1
 	.dbr(dbr),
 	.dbs(dbs),
 	.xbs(xbs),
-`ifdef ENABLE_IDE
-	.nrdy(gayle_nrdy & rd_cyc),
-`else
-	.nrdy(1'b0),
-`endif
+	.nrdy(cpu_nrdy),
 	.bls(bls),
 	.memory_config(memory_config[3:0]),
 	._as(_cpu_as),

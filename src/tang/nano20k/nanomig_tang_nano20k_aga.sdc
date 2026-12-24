@@ -1,5 +1,6 @@
 // do not edit, auto generated from:
 // tang/nano20k/nanomig_common.sdc
+// tang/nano20k/nanomig_qspi_kick.sdc
 // tang/nano20k/nanomig_tg68k.sdc
 // tang/nano20k/nanomig_hdmi.sdc
 // hdmi/video_mode.sdc
@@ -87,6 +88,20 @@ set_false_path -from [get_cells {sysctrl/system_volume*}]
 // enables, so these are multi cycle paths on the 28MHz clock.
 set_multicycle_path -from [get_regs {*PAULA1/pf1/dsklen*}] -to [get_regs {*AGNUS1/bl1/*}] -setup -end 4
 set_multicycle_path -from [get_regs {*PAULA1/pf1/dsklen*}] -to [get_regs {*AGNUS1/bl1/*}] -hold -end 3
+// QSPI_KICKSTART: the flash reader (misc/flash_qspi.v) takes the phase of
+// clk28 from clk7_en. Its first sample must see the enable at the next clk85
+// edge, not at the third one nanomig_common.sdc allows for clk28 to clk85.
+set_multicycle_path -from [get_clocks {clk28}] -to [get_regs {flash/sync_d*}] 1
+set_multicycle_path -from [get_clocks {clk28}] -to [get_regs {flash/sync_d*}] -hold 0
+
+// It answers on the last clk85 edge before a clk28 edge, half a clock earlier.
+set_multicycle_path -from [get_regs {flash/ack* flash/data_*}] -to [get_clocks {clk28}] -start 1
+set_multicycle_path -from [get_regs {flash/ack* flash/data_*}] -to [get_clocks {clk28}] -hold -start 0
+
+// WP and HOLD are data pins as well with quad reads. The limits are those of
+// the other two in nanomig_common.sdc.
+set_max_delay -from [get_clocks {clk85}] -to [get_ports {mspi_wp mspi_hold}] 9.4
+set_min_delay -from [get_regs {flash/*pin_out*}] -to [get_ports {mspi_wp mspi_hold}] 1.5
 set_false_path -from [get_cells {sysctrl/system_turbo*}]
 set_false_path -from [get_cells {sysctrl/system_cpu*}]
 // the TG68K advances at most every second clk28 cycle (CPU_SLOW14 in

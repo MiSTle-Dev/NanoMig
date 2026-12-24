@@ -317,6 +317,10 @@ if {$dev eq "nano20k"} {
 	lappend defines "ENABLE_TG68K" "ENABLE_AGA" "CPU_SLOW14" "ENABLE_CACHE" "ENABLE_TURBO"
 	lappend defines "NO_WS2812" "DENISE_RAM" "DISABLE_TG68K_010" "ENABLE_TG68K_MENU_NO_010" "CHIPRAM_CACHE"
 	lappend defines "ENABLE_AT_MODEM"
+	# read the kickstart directly from the spi flash instead of
+	# copying it into the sdram first
+	lappend defines "QSPI_KICKSTART"
+	lappend sdc tang/nano20k/nanomig_qspi_kick.sdc
 
 	# once tg68k is enabled add its timing constraints
 	lappend sdc tang/nano20k/nanomig_tg68k.sdc
@@ -1049,7 +1053,11 @@ add_file_v misc/sd_card.v
 add_file_v misc/sd_rw.v
 add_file_v misc/sdcmd_ctrl.v
 
-add_file_v misc/flash_dspi.v
+if {[lsearch -exact $defines "QSPI_KICKSTART"] >= 0} {
+    add_file_v misc/flash_qspi.v
+} else {
+    add_file_v misc/flash_dspi.v
+}
 add_file_v misc/sdram.sv
 add_file_v misc/rst_sync.v
 
