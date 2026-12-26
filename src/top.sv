@@ -982,10 +982,18 @@ assign led[2] = 1'b0;
 
 `ifdef QSPI_KICKSTART
 // the kickstart is read from the spi flash, see flash_qspi below
+`ifdef ENABLE_CACHE
 wire        kick_req;          // toggles for each read of a line of four words
 wire [18:3] kick_addr;         // line offset in the 512k rom (byte address bits)
 wire [63:0] kick_data;
 wire        kick_ack;          // follows kick_req when kick_data is valid
+`else
+wire        kick_sel;          // the 68000 bus: the address is in the kickstart
+wire [18:1] kick_addr;         // word offset in the 512k rom (byte address bits)
+wire        kick_as_n;
+wire        kick_rw;
+wire [15:0] kick_data;
+`endif
 `endif
 
 nanomig nanomig
@@ -1106,10 +1114,18 @@ nanomig nanomig
  .fastram_wr(fastram_wr),
  .fastram_ready(fastram_ready)
 `ifdef QSPI_KICKSTART
+`ifdef ENABLE_CACHE
  ,.kick_req(kick_req),
  .kick_addr(kick_addr),
  .kick_data(kick_data),
  .kick_ack(kick_ack)
+`else
+ ,.kick_sel(kick_sel),
+ .kick_addr(kick_addr),
+ .kick_as_n(kick_as_n),
+ .kick_rw(kick_rw),
+ .kick_data(kick_data)
+`endif
 `endif
 );
 
@@ -1142,9 +1158,9 @@ end
 `endif
 
 // the 512k block of the flash holding the selected rom (word address
-// bits 22:18, i.e. byte address bits 23:19), the line offset fills the rest
+// bits 22:18, i.e. byte address bits 23:19), the offset in the rom fills the
+// rest
 reg  [22:18] kick_rom_block;
-wire [22:2]  flash_addr = { kick_rom_block, kick_addr };
 
 // flash word addresses of the roms, as the rom copy below uses them
 localparam [22:0] KICK13_ADDR = 23'h380000;           // Kickstart 1.3 (at 7,0 MB)
@@ -1442,8 +1458,13 @@ assign mspi_clk = clk_85m_shifted;
    
 `ifdef QSPI_KICKSTART
 flash_qspi #(
+`ifndef ENABLE_CACHE
+    .WORD_READS(1),            // single words, in time for a 68000 bus cycle
+`endif
 `ifdef FLASH_READ_DELAY
     .READ_DELAY(`FLASH_READ_DELAY)
+`else
+    .READ_DELAY(0)
 `endif
 )
 flash (
@@ -1452,10 +1473,27 @@ flash (
     .sync      ( sdram_sync  ),
     .ready     ( flash_ready ),
 
+`ifdef ENABLE_CACHE
     .req       ( kick_req    ),
-    .addr      ( flash_addr  ),
+    .addr      ( { kick_rom_block, kick_addr } ),
     .data      ( kick_data   ),
     .ack       ( kick_ack    ),
+    .bus_sel   ( 1'b0        ),
+    .bus_as_n  ( 1'b1        ),
+    .bus_rw    ( 1'b1        ),
+    .bus_addr  ( 23'd0       ),
+    .bus_data  (             ),
+`else
+    .req       ( 1'b0        ),
+    .addr      ( 21'd0       ),
+    .data      (             ),
+    .ack       (             ),
+    .bus_sel   ( kick_sel    ),
+    .bus_as_n  ( kick_as_n   ),
+    .bus_rw    ( kick_rw     ),
+    .bus_addr  ( { kick_rom_block, kick_addr } ),
+    .bus_data  ( kick_data   ),
+`endif
 
     .mspi_cs   ( mspi_cs     ),
     .mspi_di   ( mspi_di     ),

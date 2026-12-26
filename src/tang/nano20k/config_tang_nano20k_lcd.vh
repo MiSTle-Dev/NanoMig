@@ -12,6 +12,7 @@
 `define INTERNAL_COMPANION
 `define FLASH_PIN_REG
 `define ENABLE_IDE
+`define QSPI_KICKSTART
 `define ENABLE_LCD
 `define LCD_R 5
 `define LCD_G 6

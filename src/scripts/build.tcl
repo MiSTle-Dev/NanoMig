@@ -324,6 +324,10 @@ if {$dev eq "nano20k"} {
 
 	# once tg68k is enabled add its timing constraints
 	lappend sdc tang/nano20k/nanomig_tg68k.sdc
+    } else {
+	# the same for the 68000, which reads single words without a cache
+	lappend defines "QSPI_KICKSTART"
+	lappend sdc tang/nano20k/nanomig_qspi_kick68k.sdc
     }
 	
     # LCD option

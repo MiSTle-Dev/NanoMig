@@ -36,6 +36,23 @@
 // the FPGA is reconfigured, e.g. to write the flash over USB. A flash still in
 // that mode (flash_dspi.v uses it) leaves it in the set up sequence below.
 //
+// With WORD_READS = 1 the reader serves a plain 68000 without a cache instead:
+// it behaves like a rom chip with a fixed access time. Every read is a single
+// word and takes the same time wherever it is, so the rom never adds a wait
+// state. This works since the 68000 has its address out half a cycle before
+// the address strobe, and the flash only needs it after the 8 clocks of the
+// command. In clocks from the falling edge of the address strobe:
+//
+//   -4.5  the address is in the rom: the command starts
+//    2.5  if the address strobe isn't low or it's a write, the chip select
+//         goes high again. The flash has got 7 of the 8 command bits then
+//         and ignores them. All of this repeats with the next 7 MHz cycle.
+//    3.5  otherwise the address follows the command
+//   21.5  the word is complete and stays until the next read
+//   24    the minimig takes it at the earliest (minimig_m68k_bridge.v)
+//
+// READ_DELAY adds to the 21.5 and must not be more than 1.
+//
 // Clock domains: the requests come from the 28 MHz domain. req toggles
 // for each read, addr stays stable until ack follows req. The constraints
 // (nanomig_common.sdc) allow signals from the 28 MHz domain three clocks to
@@ -44,7 +61,7 @@
 // rising edge of the 28 MHz clock, which comes half a clock later (its edges
 // are at falling edges of clk). These edges are found with the sync input
 // (clk7_en), like the sdram controller does. The constraints for both are
-// in nanomig_qspi_kick.sdc.
+// in nanomig_qspi_kick.sdc, those for WORD_READS in nanomig_qspi_kick68k.sdc.
 
 module flash_qspi
 (
@@ -58,6 +75,13 @@ module flash_qspi
  output reg [63:0] data,       // the line, first word in [63:48]
  output reg        ack,        // follows req once data is valid
 
+ // WORD_READS = 1, instead of the four above: the 68000 bus
+ input             bus_sel,    // the address is in the rom
+ input             bus_as_n,   // address strobe
+ input             bus_rw,     // high for reads
+ input      [22:0] bus_addr,   // word address
+ output     [15:0] bus_data,
+
  // interface to the chip
  output            mspi_cs,
  inout             mspi_di,    // IO0, data in into the flash in spi mode
@@ -70,6 +94,7 @@ module flash_qspi
 );
 
 parameter READ_DELAY = 0;      // extra clocks before the first data bit is sampled
+parameter WORD_READS = 0;      // 1: single words for a 68000 instead of lines for a cache
 
 // ---------------------------------------------------------------------------
 // set up after reset, each part in its own chip select, sent on IO0 in
@@ -116,10 +141,13 @@ localparam [5:0] T_DATA  = 6'd12;
 localparam [5:0] T_FIRST = T_DATA + 6'd2 + READ_DELAY;     // the first data in io_r
 localparam [5:0] T_LAST  = T_FIRST + 6'd15;                // the last one of a line
 
+localparam [5:0] T_LASTW = T_FIRST + 6'd3;                 // the last one of a single word
+
 reg        busy;            // the flash is selected for a read
 reg  [5:0] t;
 reg [22:2] line;            // the line read (coming in)
 reg [22:2] line_next;       // the one after it, a clock after line changes
+reg  [1:0] word;            // the word of the line it begins with, 0 unless WORD_READS
 reg        asked;           // line has been asked for
 reg [59:0] shift;           // the data of line comes in here
 reg [63:0] line_in;         // the line that came in last ...
@@ -131,7 +159,7 @@ wire in_cmd  = t >= T_CMD;
 wire in_addr = t < T_MODE;
 
 // address and mode bits, four per clock
-wire [23:0] byte_addr = { line, 3'b000 };
+wire [23:0] byte_addr = { line, word, 1'b0 };
 wire [2:0]  nibble = t[2:0];
 wire [3:0]  addr_out = (nibble == 3'd0) ? byte_addr[23:20] :
                        (nibble == 3'd1) ? byte_addr[19:16] :
@@ -204,6 +232,20 @@ reg       sync_d, sync_d2;
 reg [1:0] ph28;
 wire      edge28 = (ph28 == 2'd0);
 
+// WORD_READS: the reads are locked to the 7 MHz cycles, cyc counts their 12
+// clocks. The falling edge of the address strobe comes half a clock after
+// it became 10.
+// The address strobe is always high for more than one 7 MHz cycle between two
+// bus cycles. The first one can't be followed by a new address strobe yet, so
+// no command is sent in it.
+reg [3:0] cyc;
+reg       bus_idle;         // the address strobe was high one 7 MHz cycle ago
+wire      bus_slot  = (cyc == 4'd5);
+wire      bus_start = bus_slot && bus_sel && bus_as_n && bus_idle;
+
+// the word stays in the shift register until the next read
+assign    bus_data  = shift[15:0];
+
 // a request is taken in four clocks after it toggled, when addr has
 // arrived as well
 reg [2:0] req_s;
@@ -234,7 +276,10 @@ always @(posedge clk or negedge resetn) begin
       sync_d    <= 1'b0;
       sync_d2   <= 1'b0;
       ph28      <= 2'd0;
+      cyc       <= 4'd0;
+      bus_idle  <= 1'b0;
       line      <= 21'd0;
+      word      <= 2'd0;
       line_next <= 21'd0;
       shift     <= 60'd0;
       line_in   <= 64'd0;
@@ -243,6 +288,11 @@ always @(posedge clk or negedge resetn) begin
       sync_d  <= sync;
       sync_d2 <= sync_d;
       ph28    <= (sync_d && !sync_d2) ? 2'd0 : (ph28 == 2'd2) ? 2'd0 : ph28 + 2'd1;
+
+      if(WORD_READS) begin
+         cyc <= (sync_d && !sync_d2) ? 4'd0 : cyc + 4'd1;
+         if(bus_slot) bus_idle <= bus_as_n;
+      end
 
       req_s   <= { req_s[1:0], req };
       line_next <= line + 21'd1;   // (line stays for longer than that)
@@ -256,6 +306,19 @@ always @(posedge clk or negedge resetn) begin
          if(init_cs_low)  mspi_cs_i <= 1'b0;
          if(init_cs_high) mspi_cs_i <= 1'b1;
          init <= init - 7'd1;
+      end else if(WORD_READS) begin
+         if(bus_start && start) begin
+            // send the command, there's no address needed yet
+            busy      <= 1'b1;
+            mspi_cs_i <= 1'b0;
+            t         <= T_CMD;
+         end else if(busy && t == 6'd62 && (bus_as_n || !bus_rw)) begin
+            // the 68000 doesn't read the rom now
+            busy      <= 1'b0;
+            mspi_cs_i <= 1'b1;
+         end
+         if(t == 6'd63)
+            { line, word } <= bus_addr;
       end else if(pending) begin
          if(held && line == addr) begin
             // the line is here already, answer it and read the one after it
@@ -296,7 +359,12 @@ always @(posedge clk or negedge resetn) begin
          t <= t + 6'd1;     // wraps from the command (56..63) to the address (0)
          if(t >= T_FIRST && !in_cmd)
             shift <= { shift[55:0], io_r };
-         if(t == T_LAST) begin
+         if(WORD_READS) begin
+            if(t == T_LASTW) begin
+               busy      <= 1'b0;
+               mspi_cs_i <= 1'b1;
+            end
+         end else if(t == T_LAST) begin
             // a line is complete
             line_in <= { shift, io_r };
             if(wanted) begin

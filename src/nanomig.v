@@ -116,19 +116,36 @@ module nanomig (
    input	 fastram_ready
 `ifdef QSPI_KICKSTART
    // The kickstart has no copy in the sdram, it's read from the spi flash
-   // (misc/flash_qspi.v) through this port: kick_req toggles for each read
-   // of a line of four words at kick_addr, the offset in the 512k rom.
-   // kick_ack follows kick_req once kick_data holds the line (first word
-   // in [63:48]).
+   // (misc/flash_qspi.v) through this port.
+ `ifdef ENABLE_CACHE
+   // kick_req toggles for each read of a line of four words at kick_addr,
+   // the offset in the 512k rom. kick_ack follows kick_req once kick_data
+   // holds the line (first word in [63:48]).
    ,output	 kick_req,
    output [18:3] kick_addr,
    input [63:0]	 kick_data,
    input	 kick_ack
+ `else
+   // Without a cache the 68000 reads each word right when it needs it. This
+   // is its bus, kick_sel tells that the address is in the kickstart. The
+   // word is there in time for a bus cycle without wait states.
+   ,output	 kick_sel,
+   output [18:1] kick_addr,
+   output	 kick_as_n,
+   output	 kick_rw,
+   input [15:0]	 kick_data
+ `endif
 `endif
 ); 
 `ifdef QSPI_KICKSTART
  `ifndef ENABLE_CACHE
-  `error "QSPI_KICKSTART needs the cpu cache (ENABLE_CACHE)"
+  `ifdef ENABLE_TG68K
+   `error "QSPI_KICKSTART with the tg68k needs the cpu cache (ENABLE_CACHE)"
+  `endif
+  `ifdef ENABLE_TURBO
+   `error "QSPI_KICKSTART without the cpu cache can't be used with ENABLE_TURBO"
+  `endif
+  `define QSPI_KICKSTART_68K
  `endif
 `endif
 `ifndef GATEMATE
@@ -1532,8 +1549,15 @@ wire [15:0] JOYA0 = 16'h0000;
 wire [15:0] JOYA1 = 16'h0000;
 
 // minimig reads the kickstart at sram addresses $780000-$7FFFFF. Without a
-// copy in the sdram the word comes from the line read from the flash.
-`ifdef QSPI_KICKSTART
+// copy in the sdram the word comes from the flash.
+`ifdef QSPI_KICKSTART_68K
+assign kick_sel  = (chip_addr[23:19] == 5'b11111) || (ovl && chip_addr[23:19] == 5'b00000);
+assign kick_addr = chip_addr[18:1];
+assign kick_as_n = chip_as;
+assign kick_rw   = chip_rw;
+wire [15:0] ramdata_in_kick = (ram_address[22:19] == 4'b1111) ? kick_data : ramdata_in;
+wire        kick_nrdy = 1'b0;       // it's always there in time
+`elsif QSPI_KICKSTART
 wire [15:0] kick_word = (ram_address[2:1] == 2'd0) ? kick_line[63:48] :
                         (ram_address[2:1] == 2'd1) ? kick_line[47:32] :
                         (ram_address[2:1] == 2'd2) ? kick_line[31:16] :
