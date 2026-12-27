@@ -25,9 +25,9 @@ set_clock_latency -source -late 6.1 [get_clocks {sdram_clk}]
 // the hold time after the next. The controller takes it on the second clk85
 // edge after the first of them.
 set_multicycle_path -from [get_ports {IO_sdram_dq[*]}] -to [get_clocks {clk85}] 2
-// ram_din is set two clk85 clocks before the WRITE it belongs to
-set_multicycle_path -from [get_regs {sdram/ram_din_*}] -to [get_ports {IO_sdram_dq[*]}] 3
-set_multicycle_path -from [get_regs {sdram/ram_din_*}] -to [get_ports {IO_sdram_dq[*]}] -hold 2
+// ram_din is set one clk85 clock before the WRITE it belongs to
+set_multicycle_path -from [get_regs {sdram/ram_din_*}] -to [get_ports {IO_sdram_dq[*]}] 2
+set_multicycle_path -from [get_regs {sdram/ram_din_*}] -to [get_ports {IO_sdram_dq[*]}] -hold 1
 set_input_delay  -clock sdram_clk -max 6.0 [get_ports {IO_sdram_dq[*]}]
 set_input_delay  -clock sdram_clk -min 3.0 [get_ports {IO_sdram_dq[*]}]
 set_output_delay -clock sdram_clk -max 1.5 [get_ports {IO_sdram_dq[*] O_sdram_addr[*] O_sdram_ba[*] O_sdram_dqm[*] O_sdram_cs_n O_sdram_ras_n O_sdram_cas_n O_sdram_wen_n O_sdram_cke}]
@@ -58,6 +58,10 @@ set_multicycle_path -from [get_clocks {clk28}] -to [get_clocks {clk85}] 3
 set_multicycle_path -from [get_clocks {clk28}] -to [get_clocks {clk85}] -hold 2
 set_multicycle_path -from [get_clocks {clk85}] -to [get_clocks {clk28}] -start 2
 set_multicycle_path -from [get_clocks {clk85}] -to [get_clocks {clk28}] -hold -start 1
+
+// ram_din is taken one clk85 clock after the request it belongs to
+set_multicycle_path -from [get_clocks {clk28}] -to [get_regs {sdram/ram_din_*}] 4
+set_multicycle_path -from [get_clocks {clk28}] -to [get_regs {sdram/ram_din_*}] -hold 3
 
 // The sdram controller (SYNC_DELAY 3) takes requests 2.5 clk85 clocks after a
 // clk28 edge. For that the first register of its sync input must take clk7_en

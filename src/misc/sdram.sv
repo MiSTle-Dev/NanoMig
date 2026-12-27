@@ -257,8 +257,6 @@ reg  [15:0] ram_din;
 reg         ram_we;
 reg   [1:0] ram_ds;
 
-wire [15:0] ram_dout_lo;
-wire [15:0] ram_dout_hi;
 wire [15:0] ram_dout;
 
 reg                 sd_dq;
@@ -268,14 +266,9 @@ reg p2_ack_i;
 
 generate
   if (WIDTH32) begin
-    assign ram_dout_lo = sd_data[15: 0];
-    assign ram_dout_hi = sd_data[31:16];
-    assign ram_dout    = (addr_0 ? ram_dout_lo : ram_dout_hi);
     assign sd_data     = sd_dq ? {ram_din, ram_din} : {DATA_WIDTH{1'bz}};
 
   end else begin
-    assign ram_dout_lo = sd_data;
-    assign ram_dout_hi = sd_data;
     assign ram_dout    = sd_data;
     assign sd_data     = sd_dq ? ram_din : {DATA_WIDTH{1'bz}};
   end
@@ -335,7 +328,7 @@ always @(posedge clk) begin
 
         ram_ds  <= ds;
         ram_we  <= we;
-        ram_din <= din;
+        if (!WIDTH32) ram_din <= din;
 
         addr_0  <= addr[0];
 
@@ -348,7 +341,7 @@ always @(posedge clk) begin
 
         ram_ds  <= p2_ds;
         ram_we  <= p2_we;
-        ram_din <= p2_din;
+        if (!WIDTH32) ram_din <= p2_din;
 
         addr_0 <= p2_addr[0];
       end
@@ -373,6 +366,11 @@ always @(posedge clk) begin
         end
       end
     end
+    STATE_RAS_WAIT_0: begin
+      // the data to write comes through the most logic and isn't needed
+      // with the request yet
+      if (WIDTH32) ram_din <= (sdram_port == PORT_1) ? din : p2_din;
+    end
     STATE_CAS: begin
       case (sdram_port)
         PORT_1: begin
@@ -389,17 +387,6 @@ always @(posedge clk) begin
         end
         PORT_REFRESH: begin
           sd_cmd <= CMD_AUTO_REFRESH;
-        end
-        default: ;
-      endcase
-    end
-    STATE_READ_0: begin
-      case (sdram_port)
-        PORT_1 : begin
-          dout <= ram_dout;
-        end
-        PORT_2 : begin
-          p2_dout <= ram_dout;
         end
         default: ;
       endcase
@@ -427,53 +414,46 @@ generate
             default: ;
           endcase
         end
-        STATE_READ_0: begin
-          case (sdram_port)
-            PORT_1: dout48[47:32] <= ram_dout_lo;
-            PORT_2: begin
-              if (!ram_we && !CHIP48_BURST) p2_ack_i <= ~p2_ack_i;
-              p2_dout48[47:32] <= ram_dout_lo;
-            end
-            default: ;
-          endcase
-        end
-        STATE_READ_1: begin
-          case (sdram_port)
-            PORT_1: begin
-              if (addr_0)
-                dout48[47:16] <= {ram_dout_hi, ram_dout_lo};
-              else
-                dout48[31: 0] <= {ram_dout_hi, ram_dout_lo};
-            end
-            PORT_2: begin
-              if (addr_0)
-                p2_dout48[47:16] <= {ram_dout_hi, ram_dout_lo};
-              else
-                p2_dout48[31: 0] <= {ram_dout_hi, ram_dout_lo};
-            end
-            default: ;
-          endcase
-        end
-        STATE_READ_2: begin
-          case (sdram_port)
-            PORT_1: begin
-              if (addr_0)
-                dout48[15:0] <= {ram_dout_hi};
-              else
-                /* no-op */;
-            end
-            PORT_2: begin
-              if (!ram_we && CHIP48_BURST) p2_ack_i <= ~p2_ack_i;
-              if (addr_0)
-                p2_dout48[15:0] <= {ram_dout_hi};
-              else
-                /* no-op */;
-            end
-            default: ;
-          endcase
-        end
+        STATE_READ_0: if (sdram_port == PORT_2 && !ram_we && !CHIP48_BURST) p2_ack_i <= ~p2_ack_i;
+        STATE_READ_2: if (sdram_port == PORT_2 && !ram_we &&  CHIP48_BURST) p2_ack_i <= ~p2_ack_i;
         default: ;
       endcase
+    end
+
+    // The data pins go straight into registers, without any logic before them:
+    // this leaves the most time for the way from the pins, which otherwise
+    // depends a lot on the placement. Only the first word for the chipset is
+    // needed right away. All others come from sd_data_r, one clock later but
+    // before they are used. It is loaded in every clock, so it can be placed
+    // in the IO cells of the pins.
+    // The words are picked from the registers: a read of an even word brings
+    // { r0, r1 }. One of an odd word brings { r0[15:0], r1 } and a last word,
+    // which takes the unused r0[31:16].
+    reg [31:0] sd_data_r;
+    reg [31:0] r0, r1, p2_r0, p2_r1;
+    reg        odd, p2_odd;        // for the first word, set with r0
+    reg        odd48, p2_odd48;    // for the others, set with r1
+
+    always @(posedge clk) begin
+      sd_data_r <= sd_data;
+
+      if (sdram_port == PORT_1) begin
+        if (state == STATE_READ_0) begin r0 <= sd_data;   odd   <= addr_0; end
+        if (state == STATE_READ_2) begin r1 <= sd_data_r; odd48 <= addr_0; end
+        if (state == STATE_READ_3 && addr_0) r0[31:16] <= sd_data_r[31:16];
+      end
+      if (sdram_port == PORT_2) begin
+        if (state == STATE_READ_1) begin p2_r0 <= sd_data_r; p2_odd   <= addr_0; end
+        if (state == STATE_READ_2) begin p2_r1 <= sd_data_r; p2_odd48 <= addr_0; end
+        if (state == STATE_READ_3 && addr_0) p2_r0[31:16] <= sd_data_r[31:16];
+      end
+    end
+
+    always @(*) begin
+      dout      = odd      ? r0[15:0]                : r0[31:16];
+      dout48    = odd48    ? { r1, r0[31:16] }       : { r0[15:0], r1 };
+      p2_dout   = p2_odd   ? p2_r0[15:0]             : p2_r0[31:16];
+      p2_dout48 = p2_odd48 ? { p2_r1, p2_r0[31:16] } : { p2_r0[15:0], p2_r1 };
     end
 
   end else begin
@@ -493,8 +473,11 @@ generate
         end
         STATE_READ_0: begin
           case (sdram_port)
-            PORT_1: ;
-            PORT_2: if (!ram_we && !CHIP48_BURST) p2_ack_i <= ~p2_ack_i;
+            PORT_1: dout <= ram_dout;
+            PORT_2: begin
+              if (!ram_we && !CHIP48_BURST) p2_ack_i <= ~p2_ack_i;
+              p2_dout <= ram_dout;
+            end
             default: ;
           endcase
         end
