@@ -4,8 +4,8 @@
 //
 // Used instead of flash_dspi.v with QSPI_KICKSTART. The kickstart is then
 // not copied into the sdram: every cpu read of the rom is answered from the
-// flash itself. A read is a line of four 16 bit words, the first word in
-// data[63:48], the last in data[15:0].
+// flash itself. A read for the cpu cache is a line of four 16 bit words, the
+// first word in data[63:48], the last in data[15:0].
 //
 // The reads use the "Fast Read Quad I/O" command (EBh): address and data
 // take four bits per clock on IO0..IO3 (WP and HOLD become IO2 and IO3).
@@ -53,6 +53,21 @@
 //
 // READ_DELAY adds to the 21.5 and must not be more than 1.
 //
+// A cpu with a cache (WORD_READS = 0) also reads the rom without it, e.g. data
+// that isn't cached or everything with the turbo off. These reads are single
+// words as well (bus_req), as a line would take too long. The bus cycle is
+// that of the 68000, so it has no wait states if the command is sent before
+// the address strobe:
+//  - bus_req comes with the cpu's request, up to one 7 MHz cycle
+//    before the address strobe. It stops a prefetch.
+//  - often it comes later than that. So for a while after a word was read a
+//    command is sent in every 7 MHz cycle the flash isn't used, at the same
+//    time as above. It is dropped as well if nothing is wanted, or goes on
+//    with the word or the line that is.
+// bus_rdy tells that the word will be there in time if the minimig ends the
+// wait states at the second 28 MHz edge from then on or later: it takes the
+// word five edges after that.
+//
 // Clock domains: the requests come from the 28 MHz domain. req toggles
 // for each read, addr stays stable until ack follows req. The constraints
 // (nanomig_common.sdc) allow signals from the 28 MHz domain three clocks to
@@ -62,6 +77,8 @@
 // are at falling edges of clk). These edges are found with the sync input
 // (clk7_en), like the sdram controller does. The constraints for both are
 // in nanomig_qspi_kick.sdc, those for WORD_READS in nanomig_qspi_kick68k.sdc.
+// bus_req is taken in half a clock after it changed and bus_rdy changes like
+// ack. bus_data has the 1.5 clocks nanomig_common.sdc allows at least.
 
 module flash_qspi
 (
@@ -81,6 +98,9 @@ module flash_qspi
  input             bus_rw,     // high for reads
  input      [22:0] bus_addr,   // word address
  output     [15:0] bus_data,
+ // WORD_READS = 0, words that don't go through the cache: bus_addr, bus_data and
+ input             bus_req,    // high while a word is wanted, low for a 28 MHz clock in between
+ output reg        bus_rdy,    // the word will be there in time
 
  // interface to the chip
  output            mspi_cs,
@@ -153,13 +173,14 @@ reg [59:0] shift;           // the data of line comes in here
 reg [63:0] line_in;         // the line that came in last ...
 reg        held;            // ... nobody has asked for yet (the read stopped)
 reg        next;            // start a read of the next line (after a held one was taken)
+reg        word_rd;         // the read is a single word (or nothing yet) for bus_req
 reg  [1:0] cs_high;         // clocks the chip select has been high, up to three
 
 wire in_cmd  = t >= T_CMD;
 wire in_addr = t < T_MODE;
 
 // address and mode bits, four per clock
-wire [23:0] byte_addr = { line, word, 1'b0 };
+wire [23:0] byte_addr = word_rd ? { bus_addr, 1'b0 } : { line, word, 1'b0 };
 wire [2:0]  nibble = t[2:0];
 wire [3:0]  addr_out = (nibble == 3'd0) ? byte_addr[23:20] :
                        (nibble == 3'd1) ? byte_addr[19:16] :
@@ -232,7 +253,7 @@ reg       sync_d, sync_d2;
 reg [1:0] ph28;
 wire      edge28 = (ph28 == 2'd0);
 
-// WORD_READS: the reads are locked to the 7 MHz cycles, cyc counts their 12
+// Single words: the reads are locked to the 7 MHz cycles, cyc counts their 12
 // clocks. The falling edge of the address strobe comes half a clock after
 // it became 10.
 // The address strobe is always high for more than one 7 MHz cycle between two
@@ -259,6 +280,13 @@ wire      start = !busy && cs_high == 2'd3;
 // the line coming in is wanted: asked for before, or right now
 wire      wanted = asked || (pending && line == addr);
 
+// WORD_READS = 0: the single words
+reg       bus_req_s;
+reg       bus_ans;          // the flash has been given the address for this bus_req
+reg [4:0] bus_recent;       // counts down the 7 MHz cycles after a word was read
+wire      bus_want  = bus_req_s && !bus_ans;
+wire      bus_guess = bus_slot && bus_recent != 5'd0 && !bus_req_s;
+
 always @(posedge clk or negedge resetn) begin
    if(!resetn) begin
       init      <= INIT_START;
@@ -280,6 +308,11 @@ always @(posedge clk or negedge resetn) begin
       bus_idle  <= 1'b0;
       line      <= 21'd0;
       word      <= 2'd0;
+      word_rd   <= 1'b0;
+      bus_ans   <= 1'b0;
+      bus_rdy   <= 1'b0;
+      bus_req_s <= 1'b0;
+      bus_recent <= 5'd0;
       line_next <= 21'd0;
       shift     <= 60'd0;
       line_in   <= 64'd0;
@@ -289,9 +322,18 @@ always @(posedge clk or negedge resetn) begin
       sync_d2 <= sync_d;
       ph28    <= (sync_d && !sync_d2) ? 2'd0 : (ph28 == 2'd2) ? 2'd0 : ph28 + 2'd1;
 
+      cyc <= (sync_d && !sync_d2) ? 4'd0 : cyc + 4'd1;
       if(WORD_READS) begin
-         cyc <= (sync_d && !sync_d2) ? 4'd0 : cyc + 4'd1;
          if(bus_slot) bus_idle <= bus_as_n;
+      end else begin
+         bus_req_s <= bus_req;   // half a clock after it changed
+         if(!bus_req_s) bus_ans <= 1'b0;
+         // 18 clocks from the address to the complete word
+         if(edge28) bus_rdy <= bus_req_s && bus_ans && !(busy && in_cmd);
+         if(bus_ans)
+            bus_recent <= 5'd31;
+         else if(bus_slot && bus_recent != 5'd0)
+            bus_recent <= bus_recent - 5'd1;
       end
 
       req_s   <= { req_s[1:0], req };
@@ -319,6 +361,38 @@ always @(posedge clk or negedge resetn) begin
          end
          if(t == 6'd63)
             { line, word } <= bus_addr;
+      end else if(busy && word_rd) begin
+         // a single word: the command is the same for everything, so what
+         // is read has to be known only now
+         if(t == 6'd62) begin
+            if(bus_want)
+               bus_ans <= 1'b1;
+            else if(pending && !(held && line == addr)) begin
+               // a line is wanted instead
+               req_seen <= req_s[2];
+               line     <= addr;
+               asked    <= 1'b1;
+               held     <= 1'b0;
+               next     <= 1'b0;
+               word_rd  <= 1'b0;
+            end else begin
+               // the flash has got 7 of the 8 command bits, it ignores them
+               busy      <= 1'b0;
+               mspi_cs_i <= 1'b1;
+            end
+         end
+      end else if(bus_want && !(busy && asked)) begin
+         if(busy) begin
+            // stop reading ahead
+            busy      <= 1'b0;
+            mspi_cs_i <= 1'b1;
+         end else if(start) begin
+            busy      <= 1'b1;
+            word_rd   <= 1'b1;
+            mspi_cs_i <= 1'b0;
+            t         <= T_CMD;
+         end
+         next <= 1'b0;
       end else if(pending) begin
          if(held && line == addr) begin
             // the line is here already, answer it and read the one after it
@@ -343,14 +417,22 @@ always @(posedge clk or negedge resetn) begin
             held      <= 1'b0;
             next      <= 1'b0;
             busy      <= 1'b1;
+            word_rd   <= 1'b0;
             mspi_cs_i <= 1'b0;
             t         <= T_CMD;
          end
-      end else if(next && start) begin
+      end else if(next && start && !bus_ans) begin
          // read the line after the one taken, nobody has asked for it yet
          asked     <= 1'b0;
          next      <= 1'b0;
          busy      <= 1'b1;
+         word_rd   <= 1'b0;
+         mspi_cs_i <= 1'b0;
+         t         <= T_CMD;
+      end else if(bus_guess && start) begin
+         // a word may be asked for in time for this command
+         busy      <= 1'b1;
+         word_rd   <= 1'b1;
          mspi_cs_i <= 1'b0;
          t         <= T_CMD;
       end
@@ -359,7 +441,7 @@ always @(posedge clk or negedge resetn) begin
          t <= t + 6'd1;     // wraps from the command (56..63) to the address (0)
          if(t >= T_FIRST && !in_cmd)
             shift <= { shift[55:0], io_r };
-         if(WORD_READS) begin
+         if(WORD_READS || word_rd) begin
             if(t == T_LASTW) begin
                busy      <= 1'b0;
                mspi_cs_i <= 1'b1;

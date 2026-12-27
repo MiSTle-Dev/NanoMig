@@ -987,6 +987,10 @@ wire        kick_req;          // toggles for each read of a line of four words
 wire [18:3] kick_addr;         // line offset in the 512k rom (byte address bits)
 wire [63:0] kick_data;
 wire        kick_ack;          // follows kick_req when kick_data is valid
+wire        kick_bus_req;      // a single word is wanted, for a read past the cache
+wire [18:1] kick_bus_addr;     // word offset in the 512k rom (byte address bits)
+wire [15:0] kick_bus_data;
+wire        kick_bus_rdy;      // kick_bus_data will be there in time
 `else
 wire        kick_sel;          // the 68000 bus: the address is in the kickstart
 wire [18:1] kick_addr;         // word offset in the 512k rom (byte address bits)
@@ -1118,7 +1122,11 @@ nanomig nanomig
  ,.kick_req(kick_req),
  .kick_addr(kick_addr),
  .kick_data(kick_data),
- .kick_ack(kick_ack)
+ .kick_ack(kick_ack),
+ .kick_bus_req(kick_bus_req),
+ .kick_bus_addr(kick_bus_addr),
+ .kick_bus_data(kick_bus_data),
+ .kick_bus_rdy(kick_bus_rdy)
 `else
  ,.kick_sel(kick_sel),
  .kick_addr(kick_addr),
@@ -1481,8 +1489,10 @@ flash (
     .bus_sel   ( 1'b0        ),
     .bus_as_n  ( 1'b1        ),
     .bus_rw    ( 1'b1        ),
-    .bus_addr  ( 23'd0       ),
-    .bus_data  (             ),
+    .bus_addr  ( { kick_rom_block, kick_bus_addr } ),
+    .bus_data  ( kick_bus_data ),
+    .bus_req   ( kick_bus_req ),
+    .bus_rdy   ( kick_bus_rdy ),
 `else
     .req       ( 1'b0        ),
     .addr      ( 21'd0       ),
@@ -1493,6 +1503,8 @@ flash (
     .bus_rw    ( kick_rw     ),
     .bus_addr  ( { kick_rom_block, kick_addr } ),
     .bus_data  ( kick_data   ),
+    .bus_req   ( 1'b0        ),
+    .bus_rdy   (             ),
 `endif
 
     .mspi_cs   ( mspi_cs     ),

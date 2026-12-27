@@ -124,7 +124,15 @@ module nanomig (
    ,output	 kick_req,
    output [18:3] kick_addr,
    input [63:0]	 kick_data,
-   input	 kick_ack
+   input	 kick_ack,
+
+   // reads that don't go through the cache are single words. kick_bus_req is
+   // high while the cpu wants the one at kick_bus_addr, kick_bus_rdy that
+   // kick_bus_data will be there in time for the bus cycle.
+   output reg	 kick_bus_req,
+   output [18:1] kick_bus_addr,
+   input [15:0]	 kick_bus_data,
+   input	 kick_bus_rdy
  `else
    // Without a cache the 68000 reads each word right when it needs it. This
    // is its bus, kick_sel tells that the address is in the kickstart. The
@@ -239,6 +247,7 @@ wire [31:0] cpu_nmi_addr;
 wire  [2:0] chip_ipl;
 wire        chip_dtack;
 wire        chip_as;
+wire        chip_rdreq;
 wire        chip_uds;
 wire        chip_lds;
 wire        chip_rw;
@@ -334,6 +343,7 @@ cpu_wrapper cpu_wrapper
 	.chip_dout    (chip_dout       ),
 	.chip_din     (chip_din        ),
 	.chip_as      (chip_as         ),
+	.chip_rdreq   (chip_rdreq      ),
 	.chip_uds     (chip_uds        ),
 	.chip_lds     (chip_lds        ),
 	.chip_rw      (chip_rw         ),
@@ -519,44 +529,48 @@ wire [1:0]  fill_word = fill_idx + fill_cnt;
 //  - line fills of the cpu cache, for the kickstart at $780000 on the cpu's
 //    ram path (turbo kick, see cpu_wrapper.v)
 //  - reads on the chip bus: the overlay at $000000 after reset, all reads
-//    without turbo kick, the data reads without turbo data. Such a bus
-//    cycle waits until its word has been read (minimig's nrdy, as for a
-//    slow device), then the word takes the place of the sdram data.
-// The flash is always read in lines of four words. The line read last is
-// kept and both take their words from there. This also spares most flash
-// reads while the cache is off (e.g. at boot, before kickstart enables it):
-// every instruction fetch is then a line fill of its own, and most of them
-// are from the line fetched just before.
-reg  [63:0] kick_line;            // the line read last ...
-reg  [18:3] kick_line_addr;       // ... from here
+//    without turbo kick, the data reads without turbo data. These are single
+//    words. They are asked for as soon as the cpu wants them, before the bus
+//    cycle starts, so the word mostly is there without a wait state. If not,
+//    the bus cycle waits (minimig's nrdy, as for a slow device). The word
+//    takes the place of the sdram data.
+// The line fills read a line of four words, and the line read last is kept.
+// This spares most flash reads while the cache is off (e.g. at boot, before
+// kickstart enables it): every instruction fetch is then a line fill of its
+// own, and most of them are from the line fetched just before.
+reg  [18:3] kick_line_addr;       // the line in kick_data, which stays until the next kick_ack
 reg         kick_line_valid;
 reg         kick_req_r = 1'b0;
 reg  [18:3] kick_addr_r;
 reg         kick_ack_d;
 wire        kick_busy = (kick_ack != kick_req_r);   // a read is running
 
-// the line wanted, by a line fill (fastram_addr_r is set when it starts)
-// or by a read on the chip bus, which gary decodes as the kickstart
+// the line wanted by a line fill, fastram_addr_r is set when it starts
 reg         fill_from_kick = 1'b0; // the line fill is for the kickstart
 wire        kick_fill_rd = (fill_state == 2'd1) && fill_from_kick;
-wire        kick_bus_rd  = !chip_as && chip_rw &&
-                           ((chip_addr[23:19] == 5'b11111) || (ovl && chip_addr[23:19] == 5'b00000));
-wire [18:3] kick_want    = kick_fill_rd ? fastram_addr_r[18:3] : chip_addr[18:3];
-wire        kick_hit     = kick_line_valid && (kick_line_addr == kick_want);
-// the chip bus waits until its own line is there
-wire        kick_nrdy    = kick_bus_rd && !(kick_line_valid && (kick_line_addr == chip_addr[18:3]));
+wire        kick_hit     = kick_line_valid && (kick_line_addr == fastram_addr_r[18:3]);
+
+// reads on the chip bus of what gary decodes as the kickstart
+wire        kick_bus_sel = (chip_addr[23:19] == 5'b11111) || (ovl && chip_addr[23:19] == 5'b00000);
+reg         kick_bus_rdy_d;
+wire        kick_nrdy    = !chip_as && chip_rw && kick_bus_sel && !kick_bus_rdy_d;
+
+always @(posedge clk_sys) begin
+   kick_bus_req   <= chip_rdreq && kick_bus_sel;
+   kick_bus_rdy_d <= kick_bus_rdy;
+end
+assign kick_bus_addr = chip_addr[18:1];
 
 always @(posedge clk_sys) begin
    kick_ack_d <= kick_ack;
 
    if(kick_ack != kick_ack_d) begin
       // a line has been read
-      kick_line       <= kick_data;
       kick_line_addr  <= kick_addr_r;
       kick_line_valid <= 1'b1;
-   end else if((kick_fill_rd || kick_bus_rd) && !kick_hit && !kick_busy) begin
+   end else if(kick_fill_rd && !kick_hit && !kick_busy) begin
       kick_req_r      <= !kick_req_r;
-      kick_addr_r     <= kick_want;
+      kick_addr_r     <= fastram_addr_r[18:3];
    end
 
    // a different kickstart may be selected during reset
@@ -592,7 +606,7 @@ always @(posedge clk_sys) begin
     end
 `ifdef QSPI_KICKSTART
     if(fill_from_kick ? (kick_fill_rd && kick_hit) : (fastram_done && (fill_state == 2'd1))) begin
-      fill_line  <= fill_from_kick ? kick_line : { fastram_dout, fastram_dout48 };
+      fill_line  <= fill_from_kick ? kick_data : { fastram_dout, fastram_dout48 };
 `else
     if(fastram_done && (fill_state == 2'd1)) begin
       fill_line  <= { fastram_dout, fastram_dout48 };
@@ -1558,11 +1572,7 @@ assign kick_rw   = chip_rw;
 wire [15:0] ramdata_in_kick = (ram_address[22:19] == 4'b1111) ? kick_data : ramdata_in;
 wire        kick_nrdy = 1'b0;       // it's always there in time
 `elsif QSPI_KICKSTART
-wire [15:0] kick_word = (ram_address[2:1] == 2'd0) ? kick_line[63:48] :
-                        (ram_address[2:1] == 2'd1) ? kick_line[47:32] :
-                        (ram_address[2:1] == 2'd2) ? kick_line[31:16] :
-                                                     kick_line[15:0];
-wire [15:0] ramdata_in_kick = (ram_address[22:19] == 4'b1111) ? kick_word : ramdata_in;
+wire [15:0] ramdata_in_kick = (ram_address[22:19] == 4'b1111) ? kick_bus_data : ramdata_in;
 `else
 wire [15:0] ramdata_in_kick = ramdata_in;
 `endif
