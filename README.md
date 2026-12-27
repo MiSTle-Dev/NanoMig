@@ -85,6 +85,10 @@ using both **Edit Graphics Size** and **Edit Text Size**, then click **Save**.
 Native modes bypass Amber's scan doubler. The NanoMig scanline effect is
 available with scan-doubled PAL and NTSC.
 
+## System time
+
+The companion fetches the time when the Wifi/Ethernet connection is established. The Amiga synchonizes the system time in early startup, when the time isn't yet availabe. To set the correct system time, enter "SetClock LOAD" at the very end of "S:user-startup"
+
 ## Videos
 
 These youtube shorts mainly document the progress:
