@@ -935,7 +935,7 @@ end
    
 always @(posedge clk) begin
    static reg old_flg = 1'b0;
-   reg [31:0] cnt;
+   reg [24:0] cnt;
 
    // check if new value is being provided externally
    old_flg <= rtc[11];
@@ -950,9 +950,9 @@ always @(posedge clk) begin
       // weekday is encoded in 3 msb of day
       if(rtc[10:8] == 3'd2) rtc_reg_C <= { 1'b0, rtc[7:5] };  // weekday
    end
-   else if(cnt < 32'd28375159) cnt <= cnt + 32'd1;
+   else if(cnt < 25'd28333332) cnt <= cnt + 25'd1;
    else begin
-      cnt <= 32'd0;
+      cnt <= 25'd0;
 
       // the following chain increases the bcd encoded time and
       // date registers by one second
@@ -976,23 +976,23 @@ always @(posedge clk) begin
 	       // minutes ones rollover
 	       rtc_reg_2 <= 4'h0;	 
 	       // advance the tens of minutes
-	       if(rtc_reg_2 < 5) 
-		 rtc_reg_2 <= rtc_reg_2 + 4'd1;
+	       if(rtc_reg_3 < 5) 
+		 rtc_reg_3 <= rtc_reg_3 + 4'd1;
 	       else begin
 		  // minutes rollover
-		  rtc_reg_2 <= 4'h0;
-		  // advance the ones of hours
-		  if(rtc_reg_3 < 9) 
-		    rtc_reg_3 <= rtc_reg_3 + 4'd1;
+		  rtc_reg_3 <= 4'h0;
+		  // advance the ones of hours, 23 is followed by 00
+		  if(rtc_reg_4 < 9 && { rtc_reg_5, rtc_reg_4 } != 8'h23) 
+		    rtc_reg_4 <= rtc_reg_4 + 4'd1;
 		  else begin
 		     // hours ones rollover
-		     rtc_reg_3 <= 4'h0;	 
+		     rtc_reg_4 <= 4'h0;	 
 		     // advance the tens of hours
-		     if(rtc_reg_4 < 5) 
-		       rtc_reg_4 <= rtc_reg_4 + 4'd1;
+		     if(rtc_reg_5 < 2) 
+		       rtc_reg_5 <= rtc_reg_5 + 4'd1;
 		     else begin
 			// hours rollover
-			rtc_reg_4 <= 4'h0;
+			rtc_reg_5 <= 4'h0;
 
 			// TODO: Expand this to days, months and years ...
 			// But with NTP as the signal source this is less important
