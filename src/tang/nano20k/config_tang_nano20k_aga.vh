@@ -9,6 +9,7 @@
 `define SDRAM_CAS_WIDTH 8
 `define ENABLE_FASTMEM_5_5MB
 `define INTERNAL_COMPANION
+`define FLASH_PIN_REG
 `define ENABLE_IDE
 `define ENABLE_TG68K
 `define ENABLE_AGA
