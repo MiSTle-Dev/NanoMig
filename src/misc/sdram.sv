@@ -410,6 +410,9 @@ end
 
 generate
   if (WIDTH32) begin
+    // For aligned fills, start the one-clock ACK pipeline in READ_0 so ACK and data arrive together
+    wire early_fill = (SYNC_DELAY == 4) && (ACK_DELAY == 1) && !addr_0 && !sd_addr_cas[0];
+
     always @(posedge clk) begin
       sd_dqm <= 0;
 
@@ -428,7 +431,7 @@ generate
           case (sdram_port)
             PORT_1: dout48[47:32] <= ram_dout_lo;
             PORT_2: begin
-              if (!ram_we && !CHIP48_BURST) p2_ack_i <= ~p2_ack_i;
+              if (!ram_we && (!CHIP48_BURST || early_fill)) p2_ack_i <= ~p2_ack_i;
               p2_dout48[47:32] <= ram_dout_lo;
             end
             default: ;
@@ -460,7 +463,7 @@ generate
                 /* no-op */;
             end
             PORT_2: begin
-              if (!ram_we && CHIP48_BURST) p2_ack_i <= ~p2_ack_i;
+              if (!ram_we && CHIP48_BURST && !early_fill) p2_ack_i <= ~p2_ack_i;
               if (addr_0)
                 p2_dout48[15:0] <= {ram_dout_hi};
               else
