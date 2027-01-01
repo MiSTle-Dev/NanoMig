@@ -114,7 +114,48 @@ module nanomig (
    output [15:0] fastram_din,
    output	 fastram_wr,
    input	 fastram_ready
+`ifdef QSPI_KICKSTART
+   // The kickstart has no copy in the sdram, it's read from the spi flash
+   // (misc/flash_qspi.v) through this port.
+ `ifdef ENABLE_CACHE
+   // kick_req toggles for each read of a line of four words at kick_addr,
+   // the offset in the 512k rom. kick_ack follows kick_req once kick_data
+   // holds the line (first word in [63:48]).
+   ,output	 kick_req,
+   output [18:3] kick_addr,
+   input [63:0]	 kick_data,
+   input	 kick_ack,
+
+   // reads that don't go through the cache are single words. kick_bus_req is
+   // high while the cpu wants the one at kick_bus_addr, kick_bus_rdy that
+   // kick_bus_data will be there in time for the bus cycle.
+   output reg	 kick_bus_req,
+   output [18:1] kick_bus_addr,
+   input [15:0]	 kick_bus_data,
+   input	 kick_bus_rdy
+ `else
+   // Without a cache the 68000 reads each word right when it needs it. This
+   // is its bus, kick_sel tells that the address is in the kickstart. The
+   // word is there in time for a bus cycle without wait states.
+   ,output	 kick_sel,
+   output [18:1] kick_addr,
+   output	 kick_as_n,
+   output	 kick_rw,
+   input [15:0]	 kick_data
+ `endif
+`endif
 ); 
+`ifdef QSPI_KICKSTART
+ `ifndef ENABLE_CACHE
+  `ifdef ENABLE_TG68K
+   `error "QSPI_KICKSTART with the tg68k needs the cpu cache (ENABLE_CACHE)"
+  `endif
+  `ifdef ENABLE_TURBO
+   `error "QSPI_KICKSTART without the cpu cache can't be used with ENABLE_TURBO"
+  `endif
+  `define QSPI_KICKSTART_68K
+ `endif
+`endif
 `ifndef GATEMATE
  `ifndef LATTICE
   `default_nettype none
@@ -206,6 +247,7 @@ wire [31:0] cpu_nmi_addr;
 wire  [2:0] chip_ipl;
 wire        chip_dtack;
 wire        chip_as;
+wire        chip_rdreq;
 wire        chip_uds;
 wire        chip_lds;
 wire        chip_rw;
@@ -301,6 +343,7 @@ cpu_wrapper cpu_wrapper
 	.chip_dout    (chip_dout       ),
 	.chip_din     (chip_din        ),
 	.chip_as      (chip_as         ),
+	.chip_rdreq   (chip_rdreq      ),
 	.chip_uds     (chip_uds        ),
 	.chip_lds     (chip_lds        ),
 	.chip_rw      (chip_rw         ),
@@ -478,6 +521,67 @@ reg         fastram_ready_d;  // previous state of the port 2 ack toggle
 wire        fastram_done = (fastram_ready != fastram_ready_d);
 wire [1:0]  fill_word = fill_idx + fill_cnt;
 
+`ifdef QSPI_KICKSTART
+// ------------------ kickstart reads from the spi flash ------------------
+// The kickstart isn't copied into the sdram, the cpu reads it from the
+// flash. There are two ways it does that, never at the same time as both
+// serve the cpu's current access:
+//  - line fills of the cpu cache, for the kickstart at $780000 on the cpu's
+//    ram path (turbo kick, see cpu_wrapper.v)
+//  - reads on the chip bus: the overlay at $000000 after reset, all reads
+//    without turbo kick, the data reads without turbo data. These are single
+//    words. They are asked for as soon as the cpu wants them, before the bus
+//    cycle starts, so the word mostly is there without a wait state. If not,
+//    the bus cycle waits (minimig's nrdy, as for a slow device). The word
+//    takes the place of the sdram data.
+// The line fills read a line of four words, and the line read last is kept.
+// This spares most flash reads while the cache is off (e.g. at boot, before
+// kickstart enables it): every instruction fetch is then a line fill of its
+// own, and most of them are from the line fetched just before.
+reg  [18:3] kick_line_addr;       // the line in kick_data, which stays until the next kick_ack
+reg         kick_line_valid;
+reg         kick_req_r = 1'b0;
+reg  [18:3] kick_addr_r;
+reg         kick_ack_d;
+wire        kick_busy = (kick_ack != kick_req_r);   // a read is running
+
+// the line wanted by a line fill, fastram_addr_r is set when it starts
+reg         fill_from_kick = 1'b0; // the line fill is for the kickstart
+wire        kick_fill_rd = (fill_state == 2'd1) && fill_from_kick;
+wire        kick_hit     = kick_line_valid && (kick_line_addr == fastram_addr_r[18:3]);
+
+// reads on the chip bus of what gary decodes as the kickstart
+wire        kick_bus_sel = (chip_addr[23:19] == 5'b11111) || (ovl && chip_addr[23:19] == 5'b00000);
+reg         kick_bus_rdy_d;
+wire        kick_nrdy    = !chip_as && chip_rw && kick_bus_sel && !kick_bus_rdy_d;
+
+always @(posedge clk_sys) begin
+   kick_bus_req   <= chip_rdreq && kick_bus_sel;
+   kick_bus_rdy_d <= kick_bus_rdy;
+end
+assign kick_bus_addr = chip_addr[18:1];
+
+always @(posedge clk_sys) begin
+   kick_ack_d <= kick_ack;
+
+   if(kick_ack != kick_ack_d) begin
+      // a line has been read
+      kick_line_addr  <= kick_addr_r;
+      kick_line_valid <= 1'b1;
+   end else if(kick_fill_rd && !kick_hit && !kick_busy) begin
+      kick_req_r      <= !kick_req_r;
+      kick_addr_r     <= fastram_addr_r[18:3];
+   end
+
+   // a different kickstart may be selected during reset
+   if(!cpu_rst)
+      kick_line_valid <= 1'b0;
+end
+
+assign kick_req  = kick_req_r;
+assign kick_addr = kick_addr_r;
+`endif
+
 always @(posedge clk_sys) begin
   fastram_ready_d <= fastram_ready;
   cache_ack_d     <= cache_ack;
@@ -500,8 +604,13 @@ always @(posedge clk_sys) begin
       fastram_sel_r <= 1'b0;
       wbuf_pending  <= 1'b0;
     end
+`ifdef QSPI_KICKSTART
+    if(fill_from_kick ? (kick_fill_rd && kick_hit) : (fastram_done && (fill_state == 2'd1))) begin
+      fill_line  <= fill_from_kick ? kick_data : { fastram_dout, fastram_dout48 };
+`else
     if(fastram_done && (fill_state == 2'd1)) begin
       fill_line  <= { fastram_dout, fastram_dout48 };
+`endif
       fill_cnt   <= 2'd0;
       fill_state <= 2'd2;
     end
@@ -514,10 +623,16 @@ always @(posedge clk_sys) begin
               fastram_wr_r   <= 1'b0;
               fastram_lds_r  <= 1'b0;
               fastram_uds_r  <= 1'b0;
+`ifdef QSPI_KICKSTART
+              // the kickstart is read from the flash, not the sdram
+              fill_from_kick <= (ram_addr[22:19] == 4'b1111);
+              fastram_sel_r  <= (ram_addr[22:19] != 4'b1111);
+`else
               fastram_sel_r  <= 1'b1;
+`endif
               fill_state     <= 2'd1;
             end
-      2'd1: ;  // waiting for the sdram
+      2'd1: ;  // waiting for the sdram (or the flash)
       2'd2: begin
               // deliver the four words starting with the requested one
               cache_fill_ack <= 1'b1;
@@ -1447,6 +1562,21 @@ wire [15:0] JOY3 = 16'h0000;
 wire [15:0] JOYA0 = 16'h0000;
 wire [15:0] JOYA1 = 16'h0000;
 
+// minimig reads the kickstart at sram addresses $780000-$7FFFFF. Without a
+// copy in the sdram the word comes from the flash.
+`ifdef QSPI_KICKSTART_68K
+assign kick_sel  = (chip_addr[23:19] == 5'b11111) || (ovl && chip_addr[23:19] == 5'b00000);
+assign kick_addr = chip_addr[18:1];
+assign kick_as_n = chip_as;
+assign kick_rw   = chip_rw;
+wire [15:0] ramdata_in_kick = (ram_address[22:19] == 4'b1111) ? kick_data : ramdata_in;
+wire        kick_nrdy = 1'b0;       // it's always there in time
+`elsif QSPI_KICKSTART
+wire [15:0] ramdata_in_kick = (ram_address[22:19] == 4'b1111) ? kick_bus_data : ramdata_in;
+`else
+wire [15:0] ramdata_in_kick = ramdata_in;
+`endif
+
 /* ======================================================================================== */
 /* =============================== internal ROM and RAM =================================== */
 /* ======================================================================================== */
@@ -1500,15 +1630,15 @@ always_ff @(posedge clk_sys) begin
    end
 end
 
-wire [15:0] ramdata_in_ext = int_rom_sel?romD:int_ram_sel?ramD:ramdata_in;
+wire [15:0] ramdata_in_ext = int_rom_sel?romD:int_ram_sel?ramD:ramdata_in_kick;
 `else // !`ifdef ENABLE_INT_RAM
 
 // only rom enabled
-wire [15:0] ramdata_in_ext = int_rom_sel?romD:ramdata_in;
+wire [15:0] ramdata_in_ext = int_rom_sel?romD:ramdata_in_kick;
 `endif
 
 `else
-wire [15:0] ramdata_in_ext = ramdata_in;
+wire [15:0] ramdata_in_ext = ramdata_in_kick;
 `endif
 
 /* ======================================================================================== */
@@ -1588,6 +1718,9 @@ minimig minimig
 	.cck          (cck              ), // colour clock output (3.54 MHz)
 	.eclk         (eclk             ), // 0.709379 MHz clock enable output (clk domain pulse)
         .ovl          (ovl              ),   
+`ifdef QSPI_KICKSTART
+        .kick_nrdy    (kick_nrdy        ),
+`endif
 
 	//rs232 pins
 `ifdef ENABLE_AT_MODEM

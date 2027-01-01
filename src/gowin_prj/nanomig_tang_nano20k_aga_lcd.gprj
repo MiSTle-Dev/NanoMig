@@ -74,7 +74,7 @@
        <File path="../misc/sd_card.v" type="file.verilog" enable="1"/>
        <File path="../misc/sd_rw.v" type="file.verilog" enable="1"/>
        <File path="../misc/sdcmd_ctrl.v" type="file.verilog" enable="1"/>
-       <File path="../misc/flash_dspi.v" type="file.verilog" enable="1"/>
+       <File path="../misc/flash_qspi.v" type="file.verilog" enable="1"/>
        <File path="../misc/sdram.sv" type="file.verilog" enable="1"/>
        <File path="../misc/rst_sync.v" type="file.verilog" enable="1"/>
        <File path="../misc/uart_port.v" type="file.verilog" enable="1"/>

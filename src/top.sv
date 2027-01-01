@@ -980,6 +980,26 @@ wire fdd_step_n;
 assign led[2] = 1'b0;
 `endif
 
+`ifdef QSPI_KICKSTART
+// the kickstart is read from the spi flash, see flash_qspi below
+`ifdef ENABLE_CACHE
+wire        kick_req;          // toggles for each read of a line of four words
+wire [18:3] kick_addr;         // line offset in the 512k rom (byte address bits)
+wire [63:0] kick_data;
+wire        kick_ack;          // follows kick_req when kick_data is valid
+wire        kick_bus_req;      // a single word is wanted, for a read past the cache
+wire [18:1] kick_bus_addr;     // word offset in the 512k rom (byte address bits)
+wire [15:0] kick_bus_data;
+wire        kick_bus_rdy;      // kick_bus_data will be there in time
+`else
+wire        kick_sel;          // the 68000 bus: the address is in the kickstart
+wire [18:1] kick_addr;         // word offset in the 512k rom (byte address bits)
+wire        kick_as_n;
+wire        kick_rw;
+wire [15:0] kick_data;
+`endif
+`endif
+
 nanomig nanomig
 (
  .clk_sys(clk_28m),
@@ -1097,6 +1117,24 @@ nanomig nanomig
  .fastram_din(fastram_din),
  .fastram_wr(fastram_wr),
  .fastram_ready(fastram_ready)
+`ifdef QSPI_KICKSTART
+`ifdef ENABLE_CACHE
+ ,.kick_req(kick_req),
+ .kick_addr(kick_addr),
+ .kick_data(kick_data),
+ .kick_ack(kick_ack),
+ .kick_bus_req(kick_bus_req),
+ .kick_bus_addr(kick_bus_addr),
+ .kick_bus_data(kick_bus_data),
+ .kick_bus_rdy(kick_bus_rdy)
+`else
+ ,.kick_sel(kick_sel),
+ .kick_addr(kick_addr),
+ .kick_as_n(kick_as_n),
+ .kick_rw(kick_rw),
+ .kick_data(kick_data)
+`endif
+`endif
 );
 
 wire flash_ready;
@@ -1115,11 +1153,61 @@ always @(posedge clk_28m, posedge rst_28m) begin
    end
 end
 
-/* -------------- state machine copying data from flash to sdram ---------------- */
 `ifndef DEFAULT_FLASH_ADDR
  `define DEFAULT_FLASH_ADDR 23'h200000
 `endif
-   
+
+`ifdef QSPI_KICKSTART
+/* -------------- kickstart read directly from the spi flash ---------------- */
+// The kickstart isn't copied into the sdram. The cpu reads it from the flash
+// whenever it needs it (see misc/flash_qspi.v and the kick port in nanomig.v)
+`ifdef ENABLE_ROM_LOADER
+`error "QSPI_KICKSTART can't be used with ENABLE_ROM_LOADER, the rom isn't read from the sdram"
+`endif
+
+// the 512k block of the flash holding the selected rom (word address
+// bits 22:18, i.e. byte address bits 23:19), the offset in the rom fills the
+// rest
+reg  [22:18] kick_rom_block;
+
+// flash word addresses of the roms, as the rom copy below uses them
+localparam [22:0] KICK13_ADDR = 23'h380000;           // Kickstart 1.3 (at 7,0 MB)
+localparam [22:0] KICK31_ADDR = `DEFAULT_FLASH_ADDR;  // Kickstart 3.1 (at 4,0 MB)
+localparam [22:0] KICK32_ADDR = 23'h3C0000;           // Kickstart 3.2 (at 7,5 MB)
+
+// The Amiga is held in reset until the flash is ready and while the rom is
+// being switched. minimig samples its reset input with clk7_en, so it's held
+// for four 7MHz cycles at least.
+reg  [1:0]  osd_kickstart_last = 2'b00;
+reg  [2:0]  kick_switch_cnt    = 3'd0;
+wire        rom_done = flash_ready_d2 && kick_switch_cnt[2];
+assign led[3] = !rom_done;
+
+always @(posedge clk_28m) begin
+   osd_kickstart_last <= osd_kickstart;
+
+   if (rst_28m || osd_kickstart != osd_kickstart_last)
+      kick_switch_cnt <= 3'd0;
+   else if (clk7n_en && !kick_switch_cnt[2])
+      kick_switch_cnt <= kick_switch_cnt + 3'd1;
+
+   if (!rom_done) begin
+`ifdef ENABLE_KICKSWITCH
+      case(osd_kickstart)
+        2'b00:   kick_rom_block <= KICK13_ADDR[22:18];
+        2'b01:   kick_rom_block <= KICK31_ADDR[22:18];
+        2'b10:   kick_rom_block <= KICK32_ADDR[22:18];
+        default: kick_rom_block <= KICK31_ADDR[22:18];
+      endcase
+`else
+      kick_rom_block <= KICK31_ADDR[22:18];
+`endif
+   end
+end
+
+`else // QSPI_KICKSTART
+/* -------------- state machine copying data from flash to sdram ---------------- */
+
 reg  [22:0] flash_addr = `DEFAULT_FLASH_ADDR;
 reg  [17:0] flash_ram_addr = 18'h0;
 reg  [19:0] word_count = 20'h40000;
@@ -1219,6 +1307,7 @@ always @(posedge clk_28m, posedge rst_28m, posedge reset) begin
     endcase
   end
 end
+`endif // QSPI_KICKSTART
 
 // ----------------------------- SDRAM ---------------------------------
 
@@ -1237,7 +1326,9 @@ wire	    sdram_rw      = !ram_we_n;
 `endif
 
 wire		sdram_cs      =
+`ifndef QSPI_KICKSTART
 			!rom_done?flash_ram_write:
+`endif
 `ifdef ENABLE_ROM_LOADER
 			rom_download_in_progress?rom_data_word_we:
 `endif
@@ -1246,21 +1337,27 @@ wire		sdram_cs      =
 wire        sdram_sync    = clk7_en;
    
 wire		sdram_refresh = 
+`ifndef QSPI_KICKSTART
 			!rom_done?1'b0:
+`endif
 `ifdef ENABLE_ROM_LOADER
 			rom_download_in_progress?1'b0:
 `endif
 			ram_refresh;
 
 wire [15:0] sdram_din     =
+`ifndef QSPI_KICKSTART
 			!rom_done?flash_dout:                    // initial rom download from flash
+`endif
 `ifdef ENABLE_ROM_LOADER
 			rom_download_in_progress?rom_data_word:  // rom download from sd card
 `endif
 			ram_dout;                                // regular operation
    
 wire [1:0]  sdram_be      =
+`ifndef QSPI_KICKSTART
 			!rom_done?2'b00:                         // flash download always does word access
+`endif
 `ifdef ENABLE_ROM_LOADER
 			rom_download_in_progress?2'b00:          //          -"-
 `endif
@@ -1274,7 +1371,9 @@ wire		 minimig_is_accessing_256k_rom = kick_is_256k && minimig_is_accessing_rom;
 `endif
 
 wire		sdram_we      = 
+`ifndef QSPI_KICKSTART
 			!rom_done?flash_ram_write:               // flash download write enable			
+`endif
 `ifdef ENABLE_ROM_LOADER
 			rom_download_in_progress?rom_data_word_we:
 `endif
@@ -1283,7 +1382,9 @@ wire		sdram_we      =
 			(sdram_rw && !minimig_is_accessing_rom); // regular ram write as requested by the cpu or chipset
 
 wire [21:0] sdram_addr    = 
+`ifndef QSPI_KICKSTART
 			!rom_done?{4'b1111, flash_ram_addr}:                // initial rom download from flash
+`endif
 `ifdef ENABLE_ROM_LOADER
 			rom_download_in_progress?{4'b1111, rom_data_addr}:  // rom download from sd card
 			minimig_is_accessing_256k_rom?{ram_a[22:19],1'b0,ram_a[17:1]}:  // regular rom access into 256k kickstart
@@ -1314,11 +1415,6 @@ sdram #(
     .CAS_WIDTH(`SDRAM_CAS_WIDTH),
 `ifdef SDRAM_SYNC_DELAY
 	.SYNC_DELAY(`SDRAM_SYNC_DELAY),
-`else		
-`ifndef ENABLE_FX68K
-	// TODO: investigate why fx68k would not run with this set 
-	.SYNC_DELAY(4),               // increased delay to relax timing and make the core fit
-`endif
 `endif
     .CHIP48_BURST(CHIP48_BURST)   // the wide 64 bit fetch AGA or cache needs
 ) sdram (
@@ -1360,17 +1456,72 @@ sdram #(
 	.p2_ack        ( fastram_ready   )
 );
 
-// run the flash a 85MHz. This is only used at power-up to copy kickstart
-// from flash to sdram
+// run the flash a 85MHz. Without QSPI_KICKSTART this is only used at
+// power-up to copy kickstart from flash to sdram
 `ifdef FLASH_CLOCK_NO_SHIFT
 assign mspi_clk = clk_85m;   
 `else   
 assign mspi_clk = clk_85m_shifted;   
 `endif
    
+`ifdef QSPI_KICKSTART
+flash_qspi #(
+`ifndef ENABLE_CACHE
+    .WORD_READS(1),            // single words, in time for a 68000 bus cycle
+`endif
+`ifdef FLASH_READ_DELAY
+    .READ_DELAY(`FLASH_READ_DELAY)
+`else
+    .READ_DELAY(0)
+`endif
+)
+flash (
+    .clk       ( clk_85m     ),
+    .resetn    ( rst_85m_n   ),
+    .sync      ( sdram_sync  ),
+    .ready     ( flash_ready ),
+
+`ifdef ENABLE_CACHE
+    .req       ( kick_req    ),
+    .addr      ( { kick_rom_block, kick_addr } ),
+    .data      ( kick_data   ),
+    .ack       ( kick_ack    ),
+    .bus_sel   ( 1'b0        ),
+    .bus_as_n  ( 1'b1        ),
+    .bus_rw    ( 1'b1        ),
+    .bus_addr  ( { kick_rom_block, kick_bus_addr } ),
+    .bus_data  ( kick_bus_data ),
+    .bus_req   ( kick_bus_req ),
+    .bus_rdy   ( kick_bus_rdy ),
+`else
+    .req       ( 1'b0        ),
+    .addr      ( 21'd0       ),
+    .data      (             ),
+    .ack       (             ),
+    .bus_sel   ( kick_sel    ),
+    .bus_as_n  ( kick_as_n   ),
+    .bus_rw    ( kick_rw     ),
+    .bus_addr  ( { kick_rom_block, kick_addr } ),
+    .bus_data  ( kick_data   ),
+    .bus_req   ( 1'b0        ),
+    .bus_rdy   (             ),
+`endif
+
+    .mspi_cs   ( mspi_cs     ),
+    .mspi_di   ( mspi_di     ),
+    .mspi_hold ( mspi_hold   ),
+    .mspi_wp   ( mspi_wp     ),
+    .mspi_do   ( mspi_do     )
+);
+`else
 flash #(
+`ifdef FLASH_PIN_REG
+		.PIN_REG(1),
+`endif
 `ifdef FLASH_READ_DELAY
 		.READ_DELAY(`FLASH_READ_DELAY)
+`else
+		.READ_DELAY(0)
 `endif
 ) 
 flash (
@@ -1389,6 +1540,7 @@ flash (
     .mspi_wp   ( mspi_wp     ),
     .mspi_do   ( mspi_do     )
 );
+`endif
 
 /* -------------------- video and audio -------------------- */
 

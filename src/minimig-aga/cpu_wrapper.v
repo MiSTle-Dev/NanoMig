@@ -61,6 +61,7 @@ module cpu_wrapper
 	input [15:0]	  chip_dout,
 	output reg [15:0] chip_din,
 	output reg	  chip_as,
+	output		  chip_rdreq,
 	output reg	  chip_uds,
 	output reg	  chip_lds,
 	output reg	  chip_rw,
@@ -650,6 +651,9 @@ wire chipreq = cpu_req & ~ramsel
      & ~fastchip_selack
 `endif
 ;
+
+// a read on the chip bus is wanted, before chip_as tells it
+assign chip_rdreq = chipreq & wr & ~chipready;
 
 reg [15:0] chipdout_i;
 reg        c_as, c_rw, c_uds, c_lds;

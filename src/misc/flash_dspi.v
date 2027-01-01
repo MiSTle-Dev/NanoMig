@@ -37,6 +37,11 @@ module flash
 );
 
 parameter	   READ_DELAY = 0;   
+// 1: chip select and data come straight from registers, which are placed in
+// the IO cells of the pins, and so have the same timing in every build. The
+// pins and the read data are one clock later then.
+parameter	   PIN_REG = 0;
+localparam	   T_READ = 24 + READ_DELAY + PIN_REG;  // state of the first data bits
 	  
 reg [5:0]	   state;
 reg [4:0]          init;
@@ -48,7 +53,6 @@ reg mspi_cs_i = 1'b1;
 // drive hold and wp to their static default
 assign mspi_hold = !resetn?1'bz:1'b1;
 assign mspi_wp   = !resetn?1'bz:1'b1;
-assign mspi_cs   = !resetn?1'bz:mspi_cs_i;
 
 wire [1:0] output_en = { 
     dspi_mode?(state<=6'd22):1'b0,    // io1 is do in SPI mode and thus never driven
@@ -66,8 +70,34 @@ wire [1:0] data_out = {
     dspi_mode?dspi_out[0]:spi_di       
 };
 
-assign mspi_do   = !resetn?1'bz:output_en[1]?data_out[1]:1'bz;
-assign mspi_di   = !resetn?1'bz:output_en[0]?data_out[0]:1'bz;
+generate
+  if (PIN_REG) begin : pins
+    reg       pin_cs, pin_cs_oe;
+    reg [1:0] pin_out, pin_oe;
+
+    always @(posedge clk or negedge resetn) begin
+      if(!resetn) begin
+        pin_cs    <= 1'b1;
+        pin_cs_oe <= 1'b0;
+        pin_out   <= 2'b11;
+        pin_oe    <= 2'b00;
+      end else begin
+        pin_cs    <= mspi_cs_i;
+        pin_cs_oe <= 1'b1;
+        pin_out   <= data_out;
+        pin_oe    <= output_en;
+      end
+    end
+
+    assign mspi_cs = pin_cs_oe?pin_cs:1'bz;
+    assign mspi_do = pin_oe[1]?pin_out[1]:1'bz;
+    assign mspi_di = pin_oe[0]?pin_out[0]:1'bz;
+  end else begin : pins
+    assign mspi_cs = !resetn?1'bz:mspi_cs_i;
+    assign mspi_do = !resetn?1'bz:output_en[1]?data_out[1]:1'bz;
+    assign mspi_di = !resetn?1'bz:output_en[0]?data_out[0]:1'bz;
+  end
+endgenerate
 
 // M(5:4) = 1,0 -> “Continuous Read Mode”
 wire [7:0] M = 8'b0010_0000;
@@ -141,11 +171,11 @@ always @(posedge clk or negedge resetn) begin
             dspi_mode <= 1'b1;
 
         // latch output and shift into 16 bit register
-	if(state >= 6'd24+READ_DELAY && state <= 6'd31+READ_DELAY)
+	if(state >= T_READ && state <= T_READ+7)
 	  dout <= { dout[13:0], dspi_in};
 
         // signal that the transfer is done
-        if(state == 6'd31+READ_DELAY) begin
+        if(state == T_READ+7) begin
             state <= 6'd0;	    
             busy <= 1'b0;
             mspi_cs_i <= 1'b1;	// deselect flash chip	 
