@@ -156,13 +156,15 @@ module minimig
 	input	      _cpu_as, // m68k address strobe
 	input	      _cpu_uds, // m68k upper data strobe
 	input	      _cpu_lds, // m68k lower data strobe
+	input         _cpu_uds2,
+	input         _cpu_lds2,
 	input	      cpu_r_w, // m68k read / write
 	output	      _cpu_dtack, // m68k data acknowledge
 	output	      _cpu_reset, // m68k reset
 	input	      _cpu_reset_in,//m68k reset in
 	input [31:0]  nmi_addr, // m68k NMI address
 	output	      ovr, // NMI address decoding override
-	output wire   ovl, //kickstart overlay enable
+	output        ovl, //kickstart overlay enable
 
 	//sram pins
 	output [15:0] ram_data, // sram data bus
@@ -170,6 +172,8 @@ module minimig
 	output [23:1] ram_address, // sram address bus
 	output	      _ram_bhe, // sram upper byte select
 	output	      _ram_ble, // sram lower byte select
+	output        _ram_bhe2,
+	output        _ram_ble2,
 	output	      _ram_we, // sram write enable
 	output	      _ram_oe, // sram output enable
 	input [47:0]  chip48, // big chipram read
@@ -249,9 +253,9 @@ module minimig
 	output	      _csync, // composite sync
 	output	      field1,
 	output	      lace,
-	output wire   long_frame,
-	output wire   display_pal,
-	output wire [31:0] native_timing,
+	output        long_frame,
+	output        display_pal,
+	output [31:0] native_timing,
 	output	      hblank,
 	output	      vblank,
 	output [7:0]  red,
@@ -329,10 +333,14 @@ wire [23:1] ram_address_out;	//ram address out
 wire        ram_rd;				//ram read enable
 wire        ram_hwr;				//ram high byte write enable 
 wire        ram_lwr;				//ram low byte write enable 
+wire        ram_hwr2;
+wire        ram_lwr2;
 wire        cpu_rd; 				//cpu read enable
 wire        rd_cyc;
 wire        cpu_hwr;				//cpu high byte write enable
 wire        cpu_lwr;				//cpu low byte write enable
+wire        cpu_hwr2;
+wire        cpu_lwr2;
 
 //register address bus
 wire  [8:1] reg_address; 		//main register address bus
@@ -691,12 +699,16 @@ minimig_m68k_bridge CPU1
 	._as(_cpu_as),
 	._lds(_cpu_lds),
 	._uds(_cpu_uds),
+	._lds2(_cpu_lds2),
+	._uds2(_cpu_uds2),
 	.r_w(cpu_r_w),
 	._dtack(_cpu_dtack),
 	.rd(cpu_rd),
 	.rd_cyc(rd_cyc),
 	.hwr(cpu_hwr),
 	.lwr(cpu_lwr),
+	.hwr2(cpu_hwr2),
+	.lwr2(cpu_lwr2),
 	.address(cpu_address),
 	.address_out(cpu_address_out),
 	.cpudatain(cpudata_in),
@@ -734,8 +746,12 @@ minimig_sram_bridge RAM1
 	.rd(ram_rd),
 	.hwr(ram_hwr),
 	.lwr(ram_lwr),
+	.hwr2(ram_hwr2),
+	.lwr2(ram_lwr2),
 	._bhe(_ram_bhe),
 	._ble(_ram_ble),
+	._bhe2(_ram_bhe2),
+	._ble2(_ram_ble2),
 	._we(_ram_we),
 	._oe(_ram_oe),
 	.address(ram_address),
@@ -791,6 +807,8 @@ gary GARY1
 	.cpu_rd(cpu_rd),
 	.cpu_hwr(cpu_hwr),
 	.cpu_lwr(cpu_lwr),
+	.cpu_hwr2(cpu_hwr2),
+	.cpu_lwr2(cpu_lwr2),
 	.cpu_hlt(cpuhlt),
 	.ovl(ovl),
 	.dbr(dbr),
@@ -810,6 +828,8 @@ gary GARY1
 	.ram_rd(ram_rd),
 	.ram_hwr(ram_hwr),
 	.ram_lwr(ram_lwr),
+	.ram_hwr2(ram_hwr2),
+	.ram_lwr2(ram_lwr2),
 	.ecs(|chipset_config[4:3]),
 	.a1k(chipset_config[2]),
 	.sel_chip(sel_chip),

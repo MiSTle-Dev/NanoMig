@@ -96,6 +96,8 @@ module nanomig (
 		
    // (s)ram interface
    output [15:0] ram_data,	 // sram data bus
+   output [15:0] ram_data2,
+   output [1:0] _ram_be2,
    input [15:0]	 ramdata_in,	 // sram data bus in
    input [47:0]	 chip48,	 // big chip read
    output	 refresh,	 // ram refresh cycle
@@ -208,6 +210,8 @@ wire        chip_dtack;
 wire        chip_as;
 wire        chip_uds;
 wire        chip_lds;
+wire        chip_uds2;
+wire        chip_lds2;
 wire        chip_rw;
 wire [15:0] chip_dout;
 wire [15:0] chip_din;
@@ -300,14 +304,22 @@ cpu_wrapper cpu_wrapper
 	.chip_addr    (chip_addr       ),
 	.chip_dout    (chip_dout       ),
 	.chip_din     (chip_din        ),
+	.chip_din2    (ram_data2       ),
 	.chip_as      (chip_as         ),
 	.chip_uds     (chip_uds        ),
 	.chip_lds     (chip_lds        ),
+	.chip_uds2    (chip_uds2       ),
+	.chip_lds2    (chip_lds2       ),
 	.chip_rw      (chip_rw         ),
 	.chip_dtack   (chip_dtack      ),
 	.chip_ipl     (chip_ipl        ),
 
 	.cpucfg       (cpucfg          ),
+`ifdef ENABLE_INT_RAM
+	.aga          (1'b0            ), // internal debug RAM only accepts one word
+`else
+	.aga          (chipset_config[4]),
+`endif
 	.turbocfg     (turbocfg        ),
 	.fastramcfg   (fastram_config  ),
 	.chipramcfg   (chipram_config  ),
@@ -338,36 +350,22 @@ cpu_wrapper cpu_wrapper
 // write buffer, the cpu is acknowledged as soon as the cache accepted the
 // write. All chip bus writes (cpu or dma) are snooped to keep cached
 // chip ram / kickstart data coherent.
-// A chip bus write updates memory behind the cache's back (blitter, copper,
-// disk dma or - with the data cache disabled - the cpu itself). Pulse the
-// snoop port at the start of every such write; address and data stay valid
-// for the whole 7MHz bus cycle, which covers the three clk_sys cycles the
-// snoop state machine needs to look up and update the cached copy.
 `ifdef CHIPRAM_CACHE
-// Chip bus writes have to reach the cache or freshly loaded code keeps
-// executing from stale cache lines. Two problems have to be solved:
-//   - the write strobe is only asserted for about two of the four clocks of a
-//     7MHz bus cycle, while the cache samples the snoop address and data three
-//     clocks after being told about the write, so the live bus signals would
-//     hand it the following access instead,
-//   - the cache needs three clocks per snoop while the chip bus can deliver a
-//     write every four, so a write arriving while the snoop machine is still
-//     busy would be dropped silently.
-// Writes are therefore queued and handed over at a fixed one-per-four-clocks
-// pace, with address, data and byte selects held stable until the cache has
-// consumed them.
+// The write strobe lasts about two clk_sys cycles. Hold each bus write
+// for four clocks so the cache can look up the tag and update both words
+// before the next snoop. An aligned CPU pair uses one queue entry.
 reg         ram_we_n_d;
 reg  [22:1] snoop_adr_r;
-reg  [15:0] snoop_dat_r;
-reg  [1:0]  snoop_bs_r;
+reg  [31:0] snoop_dat_r;
+reg  [3:0]  snoop_bs_r;
 reg         snoop_act;
 
 // two entries are enough: the chip bus delivers a write at most every four
 // clocks and one is handed over every four, so the queue only has to absorb
 // the case where a write arrives while the previous one is still being passed
 reg  [22:1] sq_adr [0:1];
-reg  [15:0] sq_dat [0:1];
-reg  [1:0]  sq_bs  [0:1];
+reg  [31:0] sq_dat [0:1];
+reg  [3:0]  sq_bs  [0:1];
 reg  [1:0]  sq_wr, sq_rd;
 reg  [1:0]  sq_pace;
 wire        sq_empty = (sq_wr == sq_rd);
@@ -380,8 +378,8 @@ always @(posedge clk_sys) begin
 
   if(sq_push && !sq_full) begin
     sq_adr[sq_wr[0]] <= ram_address[22:1];
-    sq_dat[sq_wr[0]] <= ram_data;
-    sq_bs [sq_wr[0]] <= {~_ram_bhe, ~_ram_ble};
+    sq_dat[sq_wr[0]] <= {ram_data, ram_data2};
+    sq_bs [sq_wr[0]] <= {~_ram_bhe, ~_ram_ble, ~_ram_be2};
     sq_wr              <= sq_wr + 2'd1;
   end
 
@@ -406,8 +404,8 @@ end
 `else
 wire        snoop_act   = 1'b0;   // nothing cached that the chip bus can modify
 wire [22:1] snoop_adr_r = 22'd0;
-wire [15:0] snoop_dat_r = 16'd0;
-wire [1:0]  snoop_bs_r  = 2'd0;
+wire [31:0] snoop_dat_r = 32'd0;
+wire [3:0]  snoop_bs_r  = 4'd0;
 `endif
 
 wire        cache_ack;
@@ -1552,6 +1550,8 @@ minimig minimig
 	._cpu_as      (chip_as          ), // M68K address strobe
 	._cpu_uds     (chip_uds         ), // M68K upper data strobe
 	._cpu_lds     (chip_lds         ), // M68K lower data strobe
+	._cpu_uds2    (chip_uds2        ),
+	._cpu_lds2    (chip_lds2        ),
 	.cpu_r_w      (chip_rw          ), // M68K read / write
 	._cpu_dtack   (chip_dtack       ), // M68K data acknowledge
 	._cpu_reset   (cpu_rst          ), // M68K reset
@@ -1572,6 +1572,8 @@ minimig minimig
 	.ram_address  (ram_address      ), // SRAM address bus
 	._ram_bhe     (_ram_bhe         ), // SRAM upper byte select
 	._ram_ble     (_ram_ble         ), // SRAM lower byte select
+	._ram_bhe2    (_ram_be2[1]      ),
+	._ram_ble2    (_ram_be2[0]      ),
 	._ram_we      (_ram_we          ), // SRAM write enable
 	._ram_oe      (_ram_oe          ), // SRAM output enable
 	.chip48       (chip48           ), // big chipram read

@@ -51,6 +51,7 @@ module cpu_wrapper
 	input		  ph2,
 
 	input [1:0]	  cpucfg,
+	input		  aga,
 	input [2:0]	  fastramcfg,
 	input [1:0]	  chipramcfg,
 	input [1:0]	  slowramcfg,
@@ -60,9 +61,12 @@ module cpu_wrapper
 	output reg [23:1] chip_addr,
 	input [15:0]	  chip_dout,
 	output reg [15:0] chip_din,
+	output reg [15:0] chip_din2,
 	output reg	  chip_as,
 	output reg	  chip_uds,
 	output reg	  chip_lds,
+	output reg	  chip_uds2,
+	output reg	  chip_lds2,
 	output reg	  chip_rw,
 	input		  chip_dtack,
 	input [2:0]	  chip_ipl,
@@ -247,6 +251,8 @@ wire        as_o;
 wire        uds_o;
 wire        lds_o;
 wire        reset_out_o;
+reg         c_long;
+reg  [15:0] c_first;
 
 always @* begin
 `ifdef CPU_SWITCHABLE
@@ -271,8 +277,9 @@ always @* begin
 		chip_rw      = c_rw;
 		chip_uds     = c_uds;
 		chip_lds     = c_lds;
-		chip_addr    = cpu_addr_p[23:1];
-		chip_din     = cpu_dout_p;
+		// The second word of an aligned write only changes A1.
+		chip_addr    = {cpu_addr_p[23:2], cpu_addr_p[1] & ~c_long};
+		chip_din     = c_long ? c_first : cpu_dout_p;
 		chip_data    = chipdout_i;
 		skip_fetch   = skip_fetch_i;
 `ifdef TG68K_A24
@@ -658,6 +665,7 @@ always @(posedge clk, negedge reset) begin
 	reg [1:0] stage;
 	reg waitm;
 	reg ready;
+	reg chip_long_pending;
 
 	if(~reset) begin
 		stage <= 0;
@@ -665,9 +673,22 @@ always @(posedge clk, negedge reset) begin
 		c_rw <= 1;
 		c_uds <= 1;
 		c_lds <= 1;
+		chip_uds2 <= 1;
+		chip_lds2 <= 1;
+		chip_din2 <= 0;
+		c_long <= 0;
+		chip_long_pending <= 0;
 		chipready <= 0;
+		ready <= 0;
 	end else begin
 		chipready <= 0;
+		chip_long_pending <= 0;
+		// Hold word one and advance TG68K once. DTACK completes the pair.
+		if (chip_long_pending) begin
+			c_first <= cpu_dout;
+			c_long <= 1;
+			chipready <= 1;
+		end
 		if (ph2) begin
 			case (stage)
 				0: cpu_ipl <= chip_ipl;
@@ -681,6 +702,9 @@ always @(posedge clk, negedge reset) begin
 					c_rw <= 1;
 					c_uds <= 1;
 					c_lds <= 1;
+					chip_uds2 <= 1;
+					chip_lds2 <= 1;
+					c_long <= 0;
 					ready <= 0;
 					chipdout_i <= chip_dout;
 					if (!ready)
@@ -698,9 +722,21 @@ always @(posedge clk, negedge reset) begin
 					c_rw <= wr;
 					c_uds <= uds_in;
 					c_lds <= lds_in;
+`ifdef ENABLE_TG68K
+					chip_long_pending <= aga && cpucfg[1] && sel_chip && !wr &&
+					                     longword && cpu_addr[1:0] == 2'b00;
+`endif
 					stage <= 1;
 				end
-				1: stage <= 2;
+				1: begin
+					// Capture word two on the next ph1, two clocks after TG68K advances.
+					if (c_long) begin
+						chip_din2 <= cpu_dout;
+						chip_uds2 <= uds_in;
+						chip_lds2 <= lds_in;
+					end
+					stage <= 2;
+				end
 				2: if (~waitm) stage <= 3;
 				3: ready <= 1;
 			endcase

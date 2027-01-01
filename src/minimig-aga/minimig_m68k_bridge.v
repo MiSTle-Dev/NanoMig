@@ -46,11 +46,15 @@ module minimig_m68k_bridge
 	input	        _as,           // m68k adress strobe
 	input	        _lds,          // m68k lower data strobe d0-d7
 	input	        _uds,          // m68k upper data strobe d8-d15
+	input wire    _lds2,
+	input wire    _uds2,
 	input	        r_w,           // m68k read / write
 	output        _dtack,        // m68k data acknowledge to cpu
 	output        rd,            // bus read 
 	output        hwr,           // bus high write
 	output        lwr,           // bus low write
+	output wire   hwr2,
+	output wire   lwr2,
 	input	 [23:1] address,       // external cpu address bus
 	output [23:1] address_out,   // internal cpu address bus output
 	output [15:0] data,          // external cpu data bus
@@ -116,9 +120,12 @@ always @ (posedge clk) begin
 end
 
 reg l_uds,l_lds;
+reg l_uds2,l_lds2;
 always @(posedge clk) begin
   l_uds <= _uds;
   l_lds <= _lds;
+  l_uds2 <= _uds2;
+  l_lds2 <= _lds2;
 end
 
 wire _as_and_cs = _as;
@@ -139,6 +146,8 @@ wire   enable = ~l_as & ~l_dtack & ~cck;
 assign rd = enable & lr_w;
 assign hwr = enable & ~lr_w & ~l_uds;
 assign lwr = enable & ~lr_w & ~l_lds;
+assign hwr2 = enable & ~lr_w & ~l_uds2;
+assign lwr2 = enable & ~lr_w & ~l_lds2;
 assign rd_cyc = ~l_as & lr_w;
 
 //blitter slow down signalling, asserted whenever CPU is missing bus access to chip ram, slow ram and custom registers 

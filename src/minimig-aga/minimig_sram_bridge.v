@@ -20,10 +20,14 @@ module minimig_sram_bridge
 	input         rd,			   // bus read
 	input         hwr,			// bus high byte write
 	input         lwr,			// bus low byte write
+	input wire    hwr2,
+	input wire    lwr2,
 
 	//RAM external signals
 	output        _bhe,			// sram upper byte
 	output        _ble,   		// sram lower byte
+	output wire   _bhe2,
+	output wire   _ble2,
 	output        _we,			// sram write enable
 	output        _oe,			// sram output enable
 	output [22:1] address,		// sram address bus
@@ -66,6 +70,8 @@ assign _we   = (!hwr && !lwr) | !enable;
 assign _oe   = !rd  | !enable; 
 assign _bhe  = !hwr | !enable;
 assign _ble  = !lwr | !enable;
+assign _bhe2 = !hwr2 | !enable;
+assign _ble2 = !lwr2 | !enable;
 
 assign address[17:1]  = address_in[17:1];
 assign address[22:18] = bank[6] ? 5'b111_11 : //access f8-fb and !ovl and !halt, map to fc-ff

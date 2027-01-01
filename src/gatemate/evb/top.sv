@@ -592,6 +592,8 @@ wire [15:0] cpu_din, cpu_dout;
 wire [23:1] ram_a;
 wire [15:0] ram_din;
 wire [15:0] ram_dout;
+wire [15:0] ram_dout2;
+wire [1:0]  ram_be2;
 wire 	    ram_we_n;
 wire [1:0]  ram_be;
 wire 	    ram_oe_n;
@@ -691,6 +693,8 @@ nanomig nanomig
  
  // (s)ram interface
  .ram_data(ram_dout),       // sram data bus
+ .ram_data2(ram_dout2),
+ ._ram_be2(ram_be2),
  .ram_address(ram_a),       // sram address bus
  .ramdata_in(ram_din),      // sram data bus in
  ._ram_bhe(ram_be[1]),      // sram upper byte select
@@ -833,10 +837,10 @@ wire [15:0] sdram_din     =
 			rom_download_in_progress?rom_data_word:  // rom download from sd card
 			ram_dout;                                // regular operation
    
-wire [1:0]  sdram_be      =
-			!rom_done?2'b00:                         // flash download always does word access
-			rom_download_in_progress?2'b00:          //          -"-
-			ram_be;                                  // byte enable during regular operation is via ds[1:0]
+wire [3:0]  sdram_be      =
+			!rom_done?4'b0011:                       // ROM downloads write only the first word
+			rom_download_in_progress?4'b0011:
+			{ram_be, ram_be2};
 
 // check if the sdram access goes into the ram segments used to store kickrom and if
 // a 256k kick has been downloaded
@@ -876,10 +880,10 @@ sdram sdram (
 	.sync       ( sdram_sync    ), // rising edge of sync is begin of a memory cycle
 	.refresh    ( sdram_refresh ), // refresh cycle
 
-	.din        ( sdram_din     ), // data input from chipset/cpu
+	.din        ( {sdram_din, ram_dout2} ),
 	.dout       ( sdram_dout    ),
 	.addr       ( sdram_addr    ), // 22 bit word address
-	.ds         ( sdram_be      ), // upper/lower data strobe
+	.ds         ( sdram_be      ), // active-low byte strobes
 	.cs         ( sdram_cs      ), // cpu/chipset requests read/wrie
 	.we         ( sdram_we      ),  // cpu/chipset requests write
 
