@@ -606,7 +606,7 @@ BEGIN
 	reg_QB <= rf_forward_data WHEN rf_hit_b='1' ELSE rf_read_b;
 
 	-- The RAM captures the next read addresses as the previous destination is written.
-	-- Forward the new word and suppress any same-address read of the BSRAM.
+	-- Forward the new word on same-address reads.
 	rf_write <= '1' WHEN clkena_lw='1' AND Wwrena='1' ELSE '0';
 	rf_read_en_a <= clkena_lw WHEN Wwrena/='1' OR rf_dest_addr/=rf_write_addr ELSE '0';
 	rf_read_en_b <= clkena_lw WHEN Wwrena/='1' OR rf_source_addr/=rf_write_addr ELSE '0';
@@ -617,7 +617,7 @@ BEGIN
 			IF rf_write='1' THEN
 				regfile_a(conv_integer(rf_write_addr)) <= regin;
 			END IF;
-			IF rf_read_en_a='1' THEN
+			IF clkena_lw='1' THEN
 				rf_read_a <= regfile_a(conv_integer(rf_dest_addr));
 			END IF;
 		END IF;
@@ -629,7 +629,7 @@ BEGIN
 			IF rf_write='1' THEN
 				regfile_b(conv_integer(rf_write_addr)) <= regin;
 			END IF;
-			IF rf_read_en_b='1' THEN
+			IF clkena_lw='1' THEN
 				rf_read_b <= regfile_b(conv_integer(rf_source_addr));
 			END IF;
 		END IF;

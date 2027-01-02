@@ -928,6 +928,8 @@ wire [15:0] cpu_din, cpu_dout;
 wire [23:1] ram_a;
 wire [15:0] ram_din;
 wire [15:0] ram_dout;
+wire [15:0] ram_dout2;
+wire [1:0]  ram_be2;
 wire 	    ram_we_n;
 wire [1:0]  ram_be;
 wire 	    ram_oe_n;
@@ -935,11 +937,9 @@ wire		ram_refresh;
 
 wire fastram_sel;
 wire [23:1] fastram_addr;
-wire fastram_lds;
-wire fastram_uds;
+wire [3:0] fastram_be;
 wire [15:0] fastram_dout;
-wire [15:0] fastram_din;
-wire [1:0] fastram_be = {fastram_uds,fastram_lds};  
+wire [31:0] fastram_din;
 wire fastram_wr;
 wire fastram_ready;
    
@@ -1071,6 +1071,8 @@ nanomig nanomig
  
  // (s)ram interface
  .ram_data(ram_dout),       // sram data bus
+ .ram_data2(ram_dout2),
+ ._ram_be2(ram_be2),
  .ram_address(ram_a),       // sram address bus
  .ramdata_in(ram_din),      // sram data bus in
  ._ram_bhe(ram_be[1]),      // sram upper byte select
@@ -1086,8 +1088,7 @@ nanomig nanomig
  
  .fastram_sel(fastram_sel),
  .fastram_addr(fastram_addr),
- .fastram_lds(fastram_lds),
- .fastram_uds(fastram_uds),
+ .fastram_be(fastram_be),
  .fastram_dout(fastram_dout),
 `ifdef ENABLE_CACHE
  .fastram_dout48(fastram_dout48),
@@ -1259,12 +1260,12 @@ wire [15:0] sdram_din     =
 `endif
 			ram_dout;                                // regular operation
    
-wire [1:0]  sdram_be      =
-			!rom_done?2'b00:                         // flash download always does word access
+wire [3:0]  sdram_be      =
+			!rom_done?4'b0011:                       // ROM downloads write only the first word
 `ifdef ENABLE_ROM_LOADER
-			rom_download_in_progress?2'b00:          //          -"-
+			rom_download_in_progress?4'b0011:
 `endif
-			ram_be;                                  // byte enable during regular operation is via ds[1:0]
+			{ram_be, ram_be2};
 
 // check if the sdram access goes into the ram segments used to store kickrom
 wire		 minimig_is_accessing_rom = ram_a[22:19] == 4'b1111;
@@ -1314,11 +1315,9 @@ sdram #(
     .CAS_WIDTH(`SDRAM_CAS_WIDTH),
 `ifdef SDRAM_SYNC_DELAY
 	.SYNC_DELAY(`SDRAM_SYNC_DELAY),
-`else		
-`ifndef ENABLE_FX68K
-	// TODO: investigate why fx68k would not run with this set 
-	.SYNC_DELAY(4),               // increased delay to relax timing and make the core fit
 `endif
+`ifdef SDRAM_ACK_DELAY
+	.ACK_DELAY(`SDRAM_ACK_DELAY),
 `endif
     .CHIP48_BURST(CHIP48_BURST)   // the wide 64 bit fetch AGA or cache needs
 ) sdram (
@@ -1342,11 +1341,11 @@ sdram #(
 	.sync       ( sdram_sync    ), // rising edge of sync is begin of a memory cycle
 	.refresh    ( sdram_refresh ), // refresh cycle
 
-	.din        ( sdram_din     ), // data input from chipset/cpu
+	.din        ( {sdram_din, ram_dout2} ),
 	.dout       ( sdram_dout    ),
 	.dout48     ( chip48        ), // wide fetch data for AGA fmode>0
 	.addr       ( sdram_addr    ), // 22 bit word address
-	.ds         ( sdram_be      ), // upper/lower data strobe
+	.ds         ( sdram_be      ), // active-low byte strobes
 	.cs         ( sdram_cs      ), // cpu/chipset requests read/wrie
 	.we         ( sdram_we      ),  // cpu/chipset requests write
 
@@ -1354,7 +1353,7 @@ sdram #(
 	.p2_dout       ( fastram_dout    ),
 	.p2_dout48     ( fastram_dout48  ), // wide read data for the cache line fills
 	.p2_addr       ( fastram_addr    ), // 22 bit word address
-	.p2_ds         ( fastram_be      ), // upper/lower data strobe
+	.p2_ds         ( fastram_be      ), // active-low byte strobes
 	.p2_cs         ( fastram_sel     ), // cpu/chipset requests read/wrie
 	.p2_we         ( fastram_wr      ),  // cpu/chipset requests write
 	.p2_ack        ( fastram_ready   )

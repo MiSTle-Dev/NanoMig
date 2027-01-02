@@ -377,7 +377,7 @@ if {$dev eq "nano20k"} {
     lappend defines "SDRAM_DATA_WIDTH 16"
     lappend defines "SDRAM_RAS_WIDTH 13"
     lappend defines "SDRAM_CAS_WIDTH 9"
-    lappend defines "SDRAM_SYNC_DELAY 2"
+    lappend defines "SDRAM_ACK_DELAY 0"
 
     lappend defines "ENABLE_JTAGSELN"
     
@@ -434,7 +434,7 @@ if {$dev eq "nano20k"} {
     lappend defines "SDRAM_DATA_WIDTH 16"
     lappend defines "SDRAM_RAS_WIDTH 12"
     lappend defines "SDRAM_CAS_WIDTH 9"
-    lappend defines "SDRAM_SYNC_DELAY 2"
+    lappend defines "SDRAM_ACK_DELAY 0"
     lappend defines "ENABLE_FASTMEM_8MB"
     
     # there's no internal bl616 on this board
@@ -494,7 +494,7 @@ if {$dev eq "nano20k"} {
     lappend defines "SDRAM_DATA_WIDTH 16"
     lappend defines "SDRAM_RAS_WIDTH 13"
     lappend defines "SDRAM_CAS_WIDTH 9"
-    lappend defines "SDRAM_SYNC_DELAY 2"
+    lappend defines "SDRAM_ACK_DELAY 0"
     
     # there's no internal bl616 on this board
     lappend defines "EXTERNAL_COMPANION"
@@ -526,13 +526,11 @@ if {$dev eq "nano20k"} {
     lappend defines "RESET_N"
     lappend defines "USER_N"
 
-    # sdram config for MiSTer RAM module. Unlike all other
-    # boards, this one needs to run the sdram clock shifted
-    # by 180 degrees (270 deg for all other boards) 
+    # SDRAM clock shifted by 180 degrees for the MiSTer RAM module
     lappend defines "SDRAM_DATA_WIDTH 16"
     lappend defines "SDRAM_RAS_WIDTH 13"
     lappend defines "SDRAM_CAS_WIDTH 9"
-    lappend defines "SDRAM_SYNC_DELAY 2"
+    lappend defines "SDRAM_ACK_DELAY 0"
 
     # For unknown reason the mega138k delivers the flash
     # data one cycle later than all other boards. Also the
@@ -599,12 +597,9 @@ if {$dev eq "nano20k"} {
     lappend defines "SDRAM_DATA_WIDTH 16"
     lappend defines "SDRAM_RAS_WIDTH 13"
     lappend defines "SDRAM_CAS_WIDTH 9"
-    lappend defines "SDRAM_SYNC_DELAY 2"
+    lappend defines "SDRAM_ACK_DELAY 0"
 
-    # For unknown reason and like the mega138k the conmsole138k
-    # delivers the flash data one cycle later than all other boards. Also the
-    # uncommon shifted sdram clock is unsuited for
-    # flash. It's thus driven from an unshifted clock.
+    # Console 60K uses the unshifted flash clock and samples one cycle later.
     lappend defines "FLASH_READ_DELAY 1"
     lappend defines "FLASH_CLOCK_NO_SHIFT"
 
@@ -663,7 +658,7 @@ if {$dev eq "nano20k"} {
     lappend defines "SDRAM_DATA_WIDTH 16"
     lappend defines "SDRAM_RAS_WIDTH 13"
     lappend defines "SDRAM_CAS_WIDTH 9"
-    lappend defines "SDRAM_SYNC_DELAY 2"
+    lappend defines "SDRAM_ACK_DELAY 0"
 
     lappend defines "ENABLE_JTAGSELN"
     
@@ -789,6 +784,9 @@ if {$dev eq "nano20k"} {
     set_option_int -use_sspi_as_gpio 1
     set_option_int -use_jtag_as_gpio 0
     set_option_int -loading_rate 25.000
+    if {[lsearch -exact $defines "ENABLE_AGA"] >= 0} {
+        set_option_int -place_option 1
+    }
 } elseif {$dev eq "tp25k"} {
     add_file_v tang/primer25k/amigaclks.v
     add_file_v top.sv

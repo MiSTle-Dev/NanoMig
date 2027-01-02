@@ -26,10 +26,10 @@ module nanomig (
    output [3:0]	 r,
    output [3:0]	 g,
    output [3:0]	 b,
-   output wire   display_pal,
-   output wire [31:0] native_timing,
-   output wire   long_frame,
-   output wire   interlace,
+   output    display_pal,
+   output [31:0] native_timing,
+   output    long_frame,
+   output    interlace,
 
    input [7:0]	 memory_config,
    input [2:0]	 fastram_config,
@@ -96,6 +96,8 @@ module nanomig (
 		
    // (s)ram interface
    output [15:0] ram_data,	 // sram data bus
+   output [15:0] ram_data2,
+   output [1:0] _ram_be2,
    input [15:0]	 ramdata_in,	 // sram data bus in
    input [47:0]	 chip48,	 // big chip read
    output	 refresh,	 // ram refresh cycle
@@ -107,11 +109,10 @@ module nanomig (
 
    output	 fastram_sel,
    output [23:1] fastram_addr,
-   output	 fastram_lds,
-   output	 fastram_uds,
+   output [3:0] fastram_be,
    input [15:0]	 fastram_dout,
    input [47:0]	 fastram_dout48, // upper 48 bits of a 64 bit aligned read (cache line fill)
-   output [15:0] fastram_din,
+   output [31:0] fastram_din,
    output	 fastram_wr,
    input	 fastram_ready
 ); 
@@ -199,7 +200,6 @@ always @(*) begin
 end
 
 wire  [1:0] cpu_state;
-wire        cpu_clkena;
 wire  [3:0] cpu_cacr;
 wire [31:0] cpu_nmi_addr;
 
@@ -208,8 +208,11 @@ wire        chip_dtack;
 wire        chip_as;
 wire        chip_uds;
 wire        chip_lds;
+wire        chip_uds2;
+wire        chip_lds2;
 wire        chip_rw;
 wire [15:0] chip_dout;
+wire [15:0] chip_dout2;
 wire [15:0] chip_din;
 wire [23:1] chip_addr;
 
@@ -258,6 +261,10 @@ wire [28:1] ram_addr;
 wire        ram_sel;
 wire        ram_lds;
 wire        ram_uds;
+wire        ram_longword;
+wire        ram_long_write = ram_longword && (cpu_state == 2'd3);
+reg         ram_second;
+reg  [15:0] ram_first;
 
 // ram_ready finally is the clkena for the tg68k
 `ifdef ENABLE_CACHE
@@ -265,7 +272,7 @@ wire        ram_uds;
 // re-registered: cache_cs drops in the same cycle (see cache_cs below), which
 // makes the cache clear its ack, so this stays a single cycle pulse but
 // arrives one clock earlier - on every single cpu memory access.
-reg  ram_write_ready;   // write accepted into the write buffer
+wire ram_write_ready;   // write accepted into the write buffer
 wire ram_ready = cache_ack | ram_write_ready;
 `else
 // cpu_ph1 is just before clk7_en, so this is
@@ -273,16 +280,34 @@ wire ram_ready = cache_ack | ram_write_ready;
 // if it didn't happen then it means our request
 // didn't go through and we need to retry in the next cycle
 reg fastram_ready_d;
-wire ram_ready = cpu_ph1 && (fastram_ready != fastram_ready_d);
+reg ram_first_ready;
+wire ram_ready = ram_first_ready || (cpu_ph1 && (fastram_ready != fastram_ready_d));
 `endif
+
+// Both words pass through the normal 16-bit CPU/cache handshake. Only
+// the second issues an SDRAM request, using the aligned first address.
+always @(posedge clk_sys) begin
+  if (!cpu_rst)
+    ram_second <= 1'b0;
+  else if (ram_ready) begin
+    ram_second <= ram_long_write;
+    if (ram_long_write) ram_first <= ram_din;
+  end
+end
+
+wire [23:1] write_addr = {ram_addr[23:2], ram_addr[1] && !ram_second};
+wire [31:0] write_data = {ram_second ? ram_first : ram_din, ram_din};
+wire  [3:0] write_be   = ram_second ? {2'b00, ram_uds, ram_lds} : {ram_uds, ram_lds, 2'b11};
 
 `ifndef ENABLE_CACHE
 // avoid selecting fastram when we didn't handle
 // ready signal yet (shouldn't happen but just
 // in case, it's better to keep it)
-assign fastram_sel = ram_sel && (fastram_ready == fastram_ready_d);
+assign fastram_sel = ram_sel && !ram_long_write && (fastram_ready == fastram_ready_d);
 
 always @(posedge clk_sys) begin
+  // Locally acknowledge the first word without consuming an SDRAM slot.
+  ram_first_ready <= cpu_rst && ram_long_write && !ram_ready;
   if (!cpu_rst || cpu_ph1)
     fastram_ready_d <= fastram_ready;
 end
@@ -299,15 +324,24 @@ cpu_wrapper cpu_wrapper
 
 	.chip_addr    (chip_addr       ),
 	.chip_dout    (chip_dout       ),
+	.chip_dout2   (chip_dout2      ),
 	.chip_din     (chip_din        ),
+	.chip_din2    (ram_data2       ),
 	.chip_as      (chip_as         ),
 	.chip_uds     (chip_uds        ),
 	.chip_lds     (chip_lds        ),
+	.chip_uds2    (chip_uds2       ),
+	.chip_lds2    (chip_lds2       ),
 	.chip_rw      (chip_rw         ),
 	.chip_dtack   (chip_dtack      ),
 	.chip_ipl     (chip_ipl        ),
 
 	.cpucfg       (cpucfg          ),
+`ifdef ENABLE_INT_RAM
+	.aga          (1'b0            ), // internal debug RAM only accepts one word
+`else
+	.aga          (chipset_config[4]),
+`endif
 	.turbocfg     (turbocfg        ),
 	.fastramcfg   (fastram_config  ),
 	.chipramcfg   (chipram_config  ),
@@ -315,6 +349,7 @@ cpu_wrapper cpu_wrapper
 	.bootrom      (1'b0            ),
 
 	.ramreq       (ram_sel         ),
+	.ram_longword (ram_longword    ),
 	.ramaddr      (ram_addr        ),
 	.ramlds       (ram_lds         ),
 	.ramuds       (ram_uds         ),
@@ -325,7 +360,7 @@ cpu_wrapper cpu_wrapper
 
 	//custom CPU signals
 	.cpustate     (cpu_state       ),
-	.cpu_clkena   (cpu_clkena      ),
+	.cpu_clkena   (                ),
 	.cacr         (cpu_cacr        ),
 	.nmi_addr     (cpu_nmi_addr    )
 );
@@ -338,36 +373,22 @@ cpu_wrapper cpu_wrapper
 // write buffer, the cpu is acknowledged as soon as the cache accepted the
 // write. All chip bus writes (cpu or dma) are snooped to keep cached
 // chip ram / kickstart data coherent.
-// A chip bus write updates memory behind the cache's back (blitter, copper,
-// disk dma or - with the data cache disabled - the cpu itself). Pulse the
-// snoop port at the start of every such write; address and data stay valid
-// for the whole 7MHz bus cycle, which covers the three clk_sys cycles the
-// snoop state machine needs to look up and update the cached copy.
 `ifdef CHIPRAM_CACHE
-// Chip bus writes have to reach the cache or freshly loaded code keeps
-// executing from stale cache lines. Two problems have to be solved:
-//   - the write strobe is only asserted for about two of the four clocks of a
-//     7MHz bus cycle, while the cache samples the snoop address and data three
-//     clocks after being told about the write, so the live bus signals would
-//     hand it the following access instead,
-//   - the cache needs three clocks per snoop while the chip bus can deliver a
-//     write every four, so a write arriving while the snoop machine is still
-//     busy would be dropped silently.
-// Writes are therefore queued and handed over at a fixed one-per-four-clocks
-// pace, with address, data and byte selects held stable until the cache has
-// consumed them.
+// The write strobe lasts about two clk_sys cycles. Hold each bus write
+// for four clocks so the cache can look up the tag and update both words
+// before the next snoop. An aligned CPU pair uses one queue entry.
 reg         ram_we_n_d;
 reg  [22:1] snoop_adr_r;
-reg  [15:0] snoop_dat_r;
-reg  [1:0]  snoop_bs_r;
+reg  [31:0] snoop_dat_r;
+reg  [3:0]  snoop_bs_r;
 reg         snoop_act;
 
 // two entries are enough: the chip bus delivers a write at most every four
 // clocks and one is handed over every four, so the queue only has to absorb
 // the case where a write arrives while the previous one is still being passed
 reg  [22:1] sq_adr [0:1];
-reg  [15:0] sq_dat [0:1];
-reg  [1:0]  sq_bs  [0:1];
+reg  [31:0] sq_dat [0:1];
+reg  [3:0]  sq_bs  [0:1];
 reg  [1:0]  sq_wr, sq_rd;
 reg  [1:0]  sq_pace;
 wire        sq_empty = (sq_wr == sq_rd);
@@ -380,8 +401,8 @@ always @(posedge clk_sys) begin
 
   if(sq_push && !sq_full) begin
     sq_adr[sq_wr[0]] <= ram_address[22:1];
-    sq_dat[sq_wr[0]] <= ram_data;
-    sq_bs [sq_wr[0]] <= {~_ram_bhe, ~_ram_ble};
+    sq_dat[sq_wr[0]] <= {ram_data, ram_data2};
+    sq_bs [sq_wr[0]] <= {~_ram_bhe, ~_ram_ble, ~_ram_be2};
     sq_wr              <= sq_wr + 2'd1;
   end
 
@@ -406,8 +427,8 @@ end
 `else
 wire        snoop_act   = 1'b0;   // nothing cached that the chip bus can modify
 wire [22:1] snoop_adr_r = 22'd0;
-wire [15:0] snoop_dat_r = 16'd0;
-wire [1:0]  snoop_bs_r  = 2'd0;
+wire [31:0] snoop_dat_r = 32'd0;
+wire [3:0]  snoop_bs_r  = 4'd0;
 `endif
 
 wire        cache_ack;
@@ -462,44 +483,31 @@ reg  [1:0]  fill_state;     // 0 idle, 1 line read issued, 2 delivering words
 reg  [63:0] fill_line;      // w0..w3 of the aligned 64 bit line
 reg  [1:0]  fill_idx;       // requested (critical) word index
 reg  [1:0]  fill_cnt;
-reg         wbuf_pending;   // a write is in flight on the sdram port
-reg         write_acked;
-reg         wb_req;         // latched pending cache write
-reg         wb_en_d;        // wb_en edge detect
-reg         wr_lock;        // ack delivered, waiting for the cpu to consume it    // current cpu write has been acknowledged
-reg         cache_ack_d;
 reg         fastram_sel_r;
 reg         fastram_wr_r;
 reg  [CACHE_ADDR_WIDTH-1:1] fastram_addr_r;
-reg  [15:0] fastram_din_r;
-reg         fastram_lds_r;
-reg         fastram_uds_r;
+reg  [31:0] fastram_din_r;
+reg   [3:0] fastram_be_r;
 reg         fastram_ready_d;  // previous state of the port 2 ack toggle
 wire        fastram_done = (fastram_ready != fastram_ready_d);
+wire        port_idle = !fastram_sel_r && (fill_state == 2'd0);
 wire [1:0]  fill_word = fill_idx + fill_cnt;
+
+assign ram_write_ready = cache_wb_en && ram_sel &&
+                         (cpu_state == 2'd3) &&
+                         (ram_long_write || port_idle);
 
 always @(posedge clk_sys) begin
   fastram_ready_d <= fastram_ready;
-  cache_ack_d     <= cache_ack;
 
   cache_fill_ack  <= 1'b0;
-  ram_write_ready <= 1'b0;
 
   if(!cpu_rst) begin
     fill_state    <= 2'd0;
-    wbuf_pending  <= 1'b0;
-    ram_write_ready <= 1'b0;
-    wb_req        <= 1'b0;
-    wb_en_d       <= 1'b0;
-    wr_lock       <= 1'b0;
     fastram_sel_r <= 1'b0;
     fastram_wr_r  <= 1'b0;
   end else begin
-    // sdram port transaction finished.
-    if(fastram_done) begin
-      fastram_sel_r <= 1'b0;
-      wbuf_pending  <= 1'b0;
-    end
+    if(fastram_done) fastram_sel_r <= 1'b0;
     if(fastram_done && (fill_state == 2'd1)) begin
       fill_line  <= { fastram_dout, fastram_dout48 };
       fill_cnt   <= 2'd0;
@@ -507,13 +515,12 @@ always @(posedge clk_sys) begin
     end
 
     case(fill_state)
-      2'd0: if(cache_req && !wbuf_pending && !fastram_sel_r) begin
+      2'd0: if(cache_req && !fastram_sel_r) begin
               // fetch the aligned 64 bit line containing the requested word
               fastram_addr_r <= { ram_addr[CACHE_ADDR_WIDTH-1:3], 2'b00 };
               fill_idx       <= ram_addr[2:1];
               fastram_wr_r   <= 1'b0;
-              fastram_lds_r  <= 1'b0;
-              fastram_uds_r  <= 1'b0;
+              fastram_be_r   <= 4'b0011;
               fastram_sel_r  <= 1'b1;
               fill_state     <= 2'd1;
             end
@@ -533,49 +540,27 @@ always @(posedge clk_sys) begin
       default: fill_state <= 2'd0;
     endcase
 
-    // write buffer: the cache raises wb_en once per write (its fsm cycles
-    // through IDLE/WRITE/WB for every accepted cpu write), so the rising
-    // edge marks a new write even when the tg68k keeps ram_sel asserted
-    // between back to back bus cycles (e.g. the two halves of a move.l).
-    // The request is latched so it survives a busy sdram port or a still
-    // draining line fill.
-    wb_en_d <= cache_wb_en;
-    // wr_lock covers [accept .. consuming clkena]: while the (slowed) cpu
-    // still presents the already acknowledged write, the cache fsm may
-    // recycle through IDLE/WRITE and raise wb_en again; those stale edges
-    // must not produce a second acknowledge for the same bus cycle.
-    if(cpu_clkena)              wr_lock <= 1'b0;
-    if(cpu_state != 2'd3)       wb_req  <= 1'b0;   // stale request dies with the write cycle
-    if(cache_wb_en && !wb_en_d && !wr_lock) wb_req <= 1'b1;
-    if((wb_req || (cache_wb_en && !wb_en_d)) && (cpu_state == 2'd3) && !wr_lock &&
-       !wbuf_pending && !fastram_sel_r && (fill_state == 2'd0)) begin
-      fastram_addr_r <= ram_addr[CACHE_ADDR_WIDTH-1:1];
-      fastram_din_r  <= ram_din;
-      fastram_lds_r  <= ram_lds;
-      fastram_uds_r  <= ram_uds;
+    // Capture the write on the same edge that advances the CPU.
+    if (ram_write_ready && !ram_long_write) begin
+      fastram_addr_r <= write_addr[CACHE_ADDR_WIDTH-1:1];
+      fastram_din_r  <= write_data;
+      fastram_be_r   <= write_be;
       fastram_wr_r   <= 1'b1;
       fastram_sel_r  <= 1'b1;
-      wbuf_pending   <= 1'b1;
-      wb_req         <= 1'b0;
-      wr_lock        <= 1'b1;
-      ram_write_ready<= 1'b1;
     end
-
   end
 end
 
 assign fastram_sel  = fastram_sel_r;
 assign fastram_addr = {{(24-CACHE_ADDR_WIDTH){1'b0}}, fastram_addr_r};
-assign fastram_lds  = fastram_lds_r;
-assign fastram_uds  = fastram_uds_r;
+assign fastram_be   = fastram_be_r;
 assign fastram_din  = fastram_din_r;
 assign fastram_wr   = fastram_wr_r;
 assign ram_dout     = cache_dat_r;
 `else
-assign fastram_addr = ram_addr[23:1];
-assign fastram_lds  = ram_lds;
-assign fastram_uds  = ram_uds;
-assign fastram_din  = ram_din;
+assign fastram_addr = write_addr;
+assign fastram_be   = write_be;
+assign fastram_din  = write_data;
 assign fastram_wr   = (cpu_state[1:0]==2'b11) ? 1'b1 : 1'b0;
 assign ram_dout     = fastram_dout;
 `endif
@@ -1547,11 +1532,14 @@ minimig minimig
 	//m68k pins
 	.cpu_address  (chip_addr        ), // M68K address bus
 	.cpu_data     (chip_dout        ), // M68K data bus
+	.cpu_data2    (chip_dout2       ),
 	.cpudata_in   (chip_din         ), // M68K data in
 	._cpu_ipl     (chip_ipl         ), // M68K interrupt request
 	._cpu_as      (chip_as          ), // M68K address strobe
 	._cpu_uds     (chip_uds         ), // M68K upper data strobe
 	._cpu_lds     (chip_lds         ), // M68K lower data strobe
+	._cpu_uds2    (chip_uds2        ),
+	._cpu_lds2    (chip_lds2        ),
 	.cpu_r_w      (chip_rw          ), // M68K read / write
 	._cpu_dtack   (chip_dtack       ), // M68K data acknowledge
 	._cpu_reset   (cpu_rst          ), // M68K reset
@@ -1572,6 +1560,8 @@ minimig minimig
 	.ram_address  (ram_address      ), // SRAM address bus
 	._ram_bhe     (_ram_bhe         ), // SRAM upper byte select
 	._ram_ble     (_ram_ble         ), // SRAM lower byte select
+	._ram_bhe2    (_ram_be2[1]      ),
+	._ram_ble2    (_ram_be2[0]      ),
 	._ram_we      (_ram_we          ), // SRAM write enable
 	._ram_oe      (_ram_oe          ), // SRAM output enable
 	.chip48       (chip48           ), // big chipram read

@@ -69,7 +69,8 @@ always @(posedge clk)
   		bltpth[bltptr_sel] <= bltptr_in[20:16];
   end
 
-assign bltpth_out = bltpth[bltptr_sel];		
+// Only writes need the bus register address. DMA reads use the selected channel.
+assign bltpth_out = bltpth[ptrsel];
 		
 always @(posedge clk)
   if (clk7_en) begin
@@ -77,7 +78,7 @@ always @(posedge clk)
   		bltptl[bltptr_sel] <= bltptr_in[15:1];
   end
 
-assign bltptl_out = bltptl[bltptr_sel];
+assign bltptl_out = bltptl[ptrsel];
 
 assign bltptr_out = {bltpth_out, bltptl_out};	
 	

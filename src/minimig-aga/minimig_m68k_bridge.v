@@ -46,17 +46,23 @@ module minimig_m68k_bridge
 	input	        _as,           // m68k adress strobe
 	input	        _lds,          // m68k lower data strobe d0-d7
 	input	        _uds,          // m68k upper data strobe d8-d15
+	input           _lds2,
+	input           _uds2,
 	input	        r_w,           // m68k read / write
 	output        _dtack,        // m68k data acknowledge to cpu
 	output        rd,            // bus read 
 	output        hwr,           // bus high write
 	output        lwr,           // bus low write
+	output        hwr2,
+	output        lwr2,
 	input	 [23:1] address,       // external cpu address bus
 	output [23:1] address_out,   // internal cpu address bus output
 	output [15:0] data,          // external cpu data bus
+	output reg [15:0] data2,
 	input  [15:0] cpudatain,
 	output [15:0] data_out,      // internal data bus output
 	input  [15:0] data_in,       // internal data bus input
+	input  [15:0] data_in2,
 	output        rd_cyc         // early rd signal can be used to delay DTACK
 );
 
@@ -116,9 +122,12 @@ always @ (posedge clk) begin
 end
 
 reg l_uds,l_lds;
+reg l_uds2,l_lds2;
 always @(posedge clk) begin
   l_uds <= _uds;
   l_lds <= _lds;
+  l_uds2 <= _uds2;
+  l_lds2 <= _lds2;
 end
 
 wire _as_and_cs = _as;
@@ -139,6 +148,8 @@ wire   enable = ~l_as & ~l_dtack & ~cck;
 assign rd = enable & lr_w;
 assign hwr = enable & ~lr_w & ~l_uds;
 assign lwr = enable & ~lr_w & ~l_lds;
+assign hwr2 = enable & ~lr_w & ~l_uds2;
+assign lwr2 = enable & ~lr_w & ~l_lds2;
 assign rd_cyc = ~l_as & lr_w;
 
 //blitter slow down signalling, asserted whenever CPU is missing bus access to chip ram, slow ram and custom registers 
@@ -152,6 +163,8 @@ assign data_out = cpudatain_r;
 
 reg [15:0] ldata_in;	// latched data_in
 always @(posedge clk) if (!c1 && c3 && enable) ldata_in <= data_in;
+// Word two arrives one SDRAM beat later on 16-bit boards.
+always @(posedge clk) if (clk7_en && rd) data2 <= data_in2;
 
 // --------------------------------------------------------------------------------------
 

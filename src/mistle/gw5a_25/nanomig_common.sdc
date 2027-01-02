@@ -1,18 +1,24 @@
-create_clock -name clk85 -period 11.764 -waveform {0 5.882} [get_ports {O_sdram_clk}] -add
+create_clock -name clk85 -period 11.764 -waveform {0 5.882} [get_pins {amigaclks/pll_hdmi/u_pll/PLLA_inst/CLKOUT1}] -add
+create_generated_clock -name sdram_clk -source [get_pins {amigaclks/pll_hdmi/u_pll/PLLA_inst/CLKOUT1}] -master_clock clk85 -multiply_by 1 -phase 180 [get_ports {O_sdram_clk}]
 create_clock -name clk_companion -period 50 -waveform {0 25} [get_ports {companion_clk}] -add
-create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_nets {clk_pixel_x5}] -add
-create_clock -name clk_osc -period 37 -waveform {0 18} [get_ports {clk}] -add
+create_clock -name clk_hdmi -period 7 -waveform {0 3} [get_pins {amigaclks/pll_hdmi/u_pll/PLLA_inst/CLKOUT0}] -add
+create_clock -name clk_osc -period 20 -waveform {0 10} [get_ports {clk}] -add
 create_clock -name clk_spi -period 11.764 -waveform {0 5.882} [get_ports {mspi_clk}] -add
-create_clock -name clk28 -period 35.71 -waveform {0 17.85} [get_pins {amigaclks/clk_div_5/clkdiv_inst/CLKOUT}]
+create_clock -name clk28 -period 35.292 -waveform {0 17.646} [get_pins {amigaclks/clk_div_5/clkdiv_inst/CLKOUT}]
 create_clock -name clk_audio -period 20833 -waveform {0 10416} [get_nets {clk_audio}]
 
-// every multi cycle setup exception needs its hold counterpart, otherwise the
-// hold analysis still assumes a single cycle relationship between the two
-// domains and reports thousands of meaningless violations
-set_multicycle_path -from [get_clocks {clk28}] -to [get_clocks {clk85}] 2
-set_multicycle_path -from [get_clocks {clk28}] -to [get_clocks {clk85}] -hold 1
-set_multicycle_path -from [get_clocks {clk85}] -to [get_clocks {clk28}] -start 2
-set_multicycle_path -from [get_clocks {clk85}] -to [get_clocks {clk28}] -hold -start 1
+// Estimate CLKOUT2 to the SDRAM clock pin from the Primer GW5A-25 SDF.
+set_clock_latency -source -early 2.263 [get_clocks {sdram_clk}]
+set_clock_latency -source -late 4.666 [get_clocks {sdram_clk}]
+
+// SDRAM data, address and command setup and hold.
+set_output_delay -clock sdram_clk -max 1.5 [get_ports {IO_sdram_dq[*] O_sdram_addr[*] O_sdram_ba[*] O_sdram_dqm[*] O_sdram_cs_n O_sdram_ras_n O_sdram_cas_n O_sdram_wen_n}]
+set_output_delay -clock sdram_clk -min -0.8 [get_ports {IO_sdram_dq[*] O_sdram_addr[*] O_sdram_ba[*] O_sdram_dqm[*] O_sdram_cs_n O_sdram_ras_n O_sdram_cas_n O_sdram_wen_n}]
+
+// SYNC_DELAY=3 gives requests three clk85 cycles to STATE_RAS.
+// Keep sync, read data and ACK on the default single-cycle paths.
+set_multicycle_path -from [get_clocks {clk28}] -to [get_regs {sdram/sd_* sdram/sdram_port* sdram/ram_* sdram/refreshcnt*}] 3
+set_multicycle_path -from [get_clocks {clk28}] -to [get_regs {sdram/sd_* sdram/sdram_port* sdram/ram_* sdram/refreshcnt*}] -hold 2
 
 set_false_path -from [get_cells {sysctrl/system_chipset*}]
 set_false_path -from [get_cells {sysctrl/system_video*}]

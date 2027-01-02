@@ -73,22 +73,22 @@ module sdram #(
   input  wire sync,     // chipset synchronization
   input  wire refresh,  // chipset requests a refresh cycle
 
-  input  wire [15:0] din,     // data input from chipset
+  input  wire [31:0] din,     // chipset write, first word in [31:16]
   output reg  [15:0] dout,    // data output for chipset
   output reg  [47:0] dout48,  // 64-bit read data output for chipset
 
   input wire [21:0] addr,  // 22 bit word address for 8MB
-  input wire  [1:0] ds,    // upper/lower data strobe
+  input wire  [3:0] ds,    // active-low byte strobes, ds[1:0] = 11 for a single word
   input wire        cs,    // chipset requests read/write
   input wire        we,    // chipset requests write
 
   // cpu interface
-  input  wire [15:0] p2_din,    // data input from cpu
+  input  wire [31:0] p2_din,    // CPU write, first word in [31:16]
   output reg  [15:0] p2_dout,   // data output to cpu
   output reg  [47:0] p2_dout48, // upper 48 bits of a 64 bit aligned cpu read
 
   input  wire [22:0] p2_addr,  // 23 bit word address
-  input  wire  [1:0] p2_ds,    // upper/lower data strobe
+  input  wire  [3:0] p2_ds,    // active-low byte strobes, same order as ds
   input  wire        p2_cs,    // cpu requests read/wrie
   input  wire        p2_we,    // cpu requests write
   output wire        p2_ack    // cpu ack
@@ -253,9 +253,9 @@ assign sd_ras = sd_cmd[2];
 assign sd_cas = sd_cmd[1];
 assign sd_we  = sd_cmd[0];
 
-reg  [15:0] ram_din;
+reg  [31:0] ram_din;
 reg         ram_we;
-reg   [1:0] ram_ds;
+reg   [3:0] ram_ds;
 
 wire [15:0] ram_dout_lo;
 wire [15:0] ram_dout_hi;
@@ -271,13 +271,13 @@ generate
     assign ram_dout_lo = sd_data[15: 0];
     assign ram_dout_hi = sd_data[31:16];
     assign ram_dout    = (addr_0 ? ram_dout_lo : ram_dout_hi);
-    assign sd_data     = sd_dq ? {ram_din, ram_din} : {DATA_WIDTH{1'bz}};
+    assign sd_data     = sd_dq ? ram_din : {DATA_WIDTH{1'bz}};
 
   end else begin
     assign ram_dout_lo = sd_data;
     assign ram_dout_hi = sd_data;
     assign ram_dout    = sd_data;
-    assign sd_data     = sd_dq ? ram_din : {DATA_WIDTH{1'bz}};
+    assign sd_data     = sd_dq ? ram_din[31:16] : {DATA_WIDTH{1'bz}};
   end
 endgenerate
 
@@ -287,6 +287,8 @@ localparam PORT_REFRESH = 2'd2;
 localparam PORT_IDLE    = 2'd3;
 
 reg [1:0] sdram_port;
+wire second_write = !WIDTH32 && (sdram_port == PORT_1 || sdram_port == PORT_2) &&
+                    ram_we && ram_ds[1:0] != 2'b11;
 
 always @(posedge clk, negedge reset_n) begin
   if (!reset_n)
@@ -299,10 +301,14 @@ always @(posedge clk) begin
   sd_cmd <= CMD_NOP;
   sd_dq  <= 0;
 
+  // Drive the address every cycle so the registers can use the I/O cells.
+  sd_addr <= sd_addr_cas;
+
   case (state)
     STATE_INIT: begin
       sdram_port <= PORT_IDLE;
       refreshcnt <= SYNC_CYCLES_PER_REFRESH[REFRESHCNT_MAX_WIDTH-1:0];
+      sd_addr    <= MODE;
 
       if (init_counter == CLOCK_CYCLES_UNTIL_INIT_PRECHARGE[INIT_COUNTER_WIDTH-1:0]) begin
         sd_cmd <= CMD_PRECHARGE;
@@ -312,14 +318,16 @@ always @(posedge clk) begin
       end else if (init_counter == CLOCK_CYCLES_UNTIL_REFRESH1_END[INIT_COUNTER_WIDTH-1:0]) begin
         sd_cmd <= CMD_AUTO_REFRESH;
       end else if (init_counter == CLOCK_CYCLES_UNTIL_REFRESH2_END[INIT_COUNTER_WIDTH-1:0]) begin
-        sd_cmd  <= CMD_LOAD_MODE;
-        sd_addr <= MODE;
+        sd_cmd <= CMD_LOAD_MODE;
       end
     end
     STATE_RAS: begin
-      if (cs) begin
+      if (cs)
         sd_addr <= addr32[RAS_WIDTH+CAS_WIDTH-1:CAS_WIDTH];
+      else
+        sd_addr <= p2_addr32[RAS_WIDTH+CAS_WIDTH-1:CAS_WIDTH];
 
+      if (cs) begin
         sd_addr_cas[RAS_WIDTH-1:0] <= {RAS_WIDTH{1'b0}};
         sd_addr_cas[CAS_WIDTH-1:0] <= addr32[CAS_WIDTH-1:0];
         sd_addr_cas[10] <= 1'b1;  // precharge
@@ -328,13 +336,12 @@ always @(posedge clk) begin
 
         ram_ds  <= ds;
         ram_we  <= we;
-        ram_din <= din;
+        // Odd word addresses use the lower half of a 32-bit device.
+        ram_din <= (WIDTH32 && addr[0]) ? {2{din[31:16]}} : din;
 
         addr_0  <= addr[0];
 
-      end else if (p2_cs) begin
-        sd_addr <= p2_addr32[RAS_WIDTH+CAS_WIDTH-1:CAS_WIDTH];
-
+      end else begin
         sd_addr_cas[RAS_WIDTH-1:0] <= {RAS_WIDTH{1'b0}};
         sd_addr_cas[CAS_WIDTH-1:0] <= p2_addr32[CAS_WIDTH-1:0];
         sd_addr_cas[10] <= 1'b1;  // precharge
@@ -343,7 +350,7 @@ always @(posedge clk) begin
 
         ram_ds  <= p2_ds;
         ram_we  <= p2_we;
-        ram_din <= p2_din;
+        ram_din <= (WIDTH32 && p2_addr[0]) ? {2{p2_din[31:16]}} : p2_din;
 
         addr_0 <= p2_addr[0];
       end
@@ -369,7 +376,7 @@ always @(posedge clk) begin
       end
     end
     STATE_CAS: begin
-      sd_addr <= sd_addr_cas;
+      if (second_write) sd_addr[10] <= 1'b0; // keep row open for word two
 
       case (sdram_port)
         PORT_1: begin
@@ -389,6 +396,14 @@ always @(posedge clk) begin
         end
         default: ;
       endcase
+    end
+    STATE_CAS_WAIT_0: if (second_write) begin
+      // Single-location write mode. Auto-precharge on the adjacent column.
+      sd_cmd <= CMD_WRITE;
+      sd_addr[0] <= 1'b1;
+      sd_addr[10] <= 1'b1;
+      ram_din[31:16] <= ram_din[15:0];
+      sd_dq <= 1;
     end
     STATE_READ_0: begin
       case (sdram_port)
@@ -410,16 +425,23 @@ end
 
 generate
   if (WIDTH32) begin
+    reg [15:0] ram_dout_lo_r;
+
+    always @(posedge clk)
+      ram_dout_lo_r <= ram_dout_lo;
+
+    // READ_2 uses the previous beat for even word addresses.
+    wire [15:0] burst_last = addr_0 ? ram_dout_hi : ram_dout_lo_r;
+
     always @(posedge clk) begin
       sd_dqm <= 0;
 
       case (state)
         STATE_CAS: begin
           case (sdram_port)
-            PORT_1: if (ram_we) sd_dqm <= (addr_0 ? {2'b11, ram_ds} : {ram_ds, 2'b11});
-            PORT_2: if (ram_we) begin
-              p2_ack_i <= ~p2_ack_i;
-              sd_dqm <= (addr_0 ? {2'b11, ram_ds} : {ram_ds, 2'b11});
+            PORT_1, PORT_2: if (ram_we) begin
+              if (sdram_port == PORT_2) p2_ack_i <= ~p2_ack_i;
+              sd_dqm <= addr_0 ? {2'b11, ram_ds[3:2]} : ram_ds;
             end
             default: ;
           endcase
@@ -440,31 +462,23 @@ generate
               if (addr_0)
                 dout48[47:16] <= {ram_dout_hi, ram_dout_lo};
               else
-                dout48[31: 0] <= {ram_dout_hi, ram_dout_lo};
+                dout48[31:16] <= ram_dout_hi;
             end
             PORT_2: begin
               if (addr_0)
                 p2_dout48[47:16] <= {ram_dout_hi, ram_dout_lo};
               else
-                p2_dout48[31: 0] <= {ram_dout_hi, ram_dout_lo};
+                p2_dout48[31:16] <= ram_dout_hi;
             end
             default: ;
           endcase
         end
         STATE_READ_2: begin
           case (sdram_port)
-            PORT_1: begin
-              if (addr_0)
-                dout48[15:0] <= {ram_dout_hi};
-              else
-                /* no-op */;
-            end
+            PORT_1: dout48[15:0] <= burst_last;
             PORT_2: begin
               if (!ram_we && CHIP48_BURST) p2_ack_i <= ~p2_ack_i;
-              if (addr_0)
-                p2_dout48[15:0] <= {ram_dout_hi};
-              else
-                /* no-op */;
+              p2_dout48[15:0] <= burst_last;
             end
             default: ;
           endcase
@@ -480,13 +494,16 @@ generate
       case (state)
         STATE_CAS: begin
           case (sdram_port)
-            PORT_1: if (ram_we) sd_dqm <= ram_ds;
-            PORT_2: if (ram_we) begin
-              sd_dqm <= ram_ds;
-              p2_ack_i <= ~p2_ack_i;
+            PORT_1, PORT_2: if (ram_we) begin
+              sd_dqm <= ram_ds[3:2];
+              if (sdram_port == PORT_2 && !second_write) p2_ack_i <= ~p2_ack_i;
             end
             default: ;
           endcase
+        end
+        STATE_CAS_WAIT_0: if (second_write) begin
+          sd_dqm <= ram_ds[1:0];
+          if (sdram_port == PORT_2) p2_ack_i <= ~p2_ack_i;
         end
         STATE_READ_0: begin
           case (sdram_port)

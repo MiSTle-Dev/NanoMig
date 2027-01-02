@@ -45,8 +45,8 @@ module cpu_cache_new #(
   // snoop
   input             snoop_act,      // snoop act (write only - just update existing data in cache)
   input      [ADDR_WIDTH-1:1] snoop_adr,      // chip address
-  input      [15:0] snoop_dat_w,    // snoop write data
-  input       [1:0] snoop_bs
+  input      [31:0] snoop_dat_w,    // first word in the high half
+  input       [3:0] snoop_bs
 );
 
 // maximum address width
@@ -81,6 +81,7 @@ reg         cpu_sm_id;
 reg         cpu_sm_ilru;
 reg         cpu_sm_dlru;
 reg   [9:0] sdr_sm_adr;
+reg   [1:0] sdr_sm_bs;
 reg         sdr_sm_itag_we;
 reg         sdr_sm_dtag_we;
 reg         sdr_sm_iram0_we;
@@ -203,15 +204,16 @@ localparam [3:0]
 
 // sdram-side state machine
 localparam [3:0]
-	SDR_SM_INIT0 = 4'd0,
-	SDR_SM_INIT1 = 4'd1,
-	SDR_SM_IDLE  = 4'd2,
-	SDR_SM_SNOOP = 4'd3,
-	SDR_SM_FILL  = 4'd4,
-	SDR_SM_FILL1 = 4'd5,
-	SDR_SM_FILL2 = 4'd6,
-	SDR_SM_FILL3 = 4'd7,
-	SDR_SM_WAIT  = 4'd8;
+	SDR_SM_INIT0  = 4'd0,
+	SDR_SM_INIT1  = 4'd1,
+	SDR_SM_IDLE   = 4'd2,
+	SDR_SM_SNOOP  = 4'd3,
+	SDR_SM_SNOOP2 = 4'd9,
+	SDR_SM_FILL   = 4'd4,
+	SDR_SM_FILL1  = 4'd5,
+	SDR_SM_FILL2  = 4'd6,
+	SDR_SM_FILL3  = 4'd7,
+	SDR_SM_WAIT   = 4'd8;
 
 
 //// cpu side ////
@@ -505,14 +507,22 @@ always @ (posedge clk) begin
       SDR_SM_WAIT : begin
         sdr_sm_state <= SDR_SM_SNOOP;
 		end
-      SDR_SM_SNOOP : begin
-        // update if a matching address is in cache
-        sdr_sm_mem_dat_w <= snoop_dat_w;
+      SDR_SM_SNOOP, SDR_SM_SNOOP2 : begin
+        // Aligned pairs share one tag lookup and fit the four-clock snoop slot.
+        if (sdr_sm_state == SDR_SM_SNOOP) begin
+          sdr_sm_mem_dat_w <= snoop_dat_w[31:16];
+          sdr_sm_bs <= snoop_bs[3:2];
+          sdr_sm_state <= |snoop_bs[1:0] ? SDR_SM_SNOOP2 : SDR_SM_IDLE;
+        end else begin
+          sdr_sm_adr[0] <= 1'b1;
+          sdr_sm_mem_dat_w <= snoop_dat_w[15:0];
+          sdr_sm_bs <= snoop_bs[1:0];
+          sdr_sm_state <= SDR_SM_IDLE;
+        end
         sdr_sm_iram0_we <= sdr_itag0_match && sdr_itag0_valid;
         sdr_sm_iram1_we <= sdr_itag1_match && sdr_itag1_valid;
         sdr_sm_dram0_we <= sdr_dtag0_match && sdr_dtag0_valid;
         sdr_sm_dram1_we <= sdr_dtag1_match && sdr_dtag1_valid;
-        sdr_sm_state <= SDR_SM_IDLE;
       end
     endcase
   end
@@ -555,8 +565,8 @@ assign idram0_cpu_adr   = fill ? cpu_sm_adr : {cpu_adr_idx, cpu_adr_blk};
 assign idram0_cpu_bs    = cpu_sm_bs;
 assign idram0_cpu_we    = cpu_sm_iram0_we;
 assign idram0_cpu_dat_w = cpu_sm_mem_dat_w;
-assign idram0_sdr_adr   = snoop_adr[10:1];
-assign idram0_sdr_bs    = snoop_bs;
+assign idram0_sdr_adr   = sdr_sm_adr;
+assign idram0_sdr_bs    = sdr_sm_bs;
 assign idram0_sdr_we    = sdr_sm_iram0_we;
 assign idram0_sdr_dat_w = sdr_sm_mem_dat_w;
 
@@ -579,8 +589,8 @@ assign idram1_cpu_adr   = fill ? cpu_sm_adr : {cpu_adr_idx, cpu_adr_blk};
 assign idram1_cpu_bs    = cpu_sm_bs;
 assign idram1_cpu_we    = cpu_sm_iram1_we;
 assign idram1_cpu_dat_w = cpu_sm_mem_dat_w;
-assign idram1_sdr_adr   = snoop_adr[10:1];
-assign idram1_sdr_bs    = snoop_bs;
+assign idram1_sdr_adr   = sdr_sm_adr;
+assign idram1_sdr_bs    = sdr_sm_bs;
 assign idram1_sdr_we    = sdr_sm_iram1_we;
 assign idram1_sdr_dat_w = sdr_sm_mem_dat_w;
 
@@ -635,8 +645,8 @@ assign ddram0_cpu_adr   = fill ? cpu_sm_adr : {cpu_adr_idx, cpu_adr_blk};
 assign ddram0_cpu_bs    = cpu_sm_bs;
 assign ddram0_cpu_we    = cpu_sm_dram0_we;
 assign ddram0_cpu_dat_w = cpu_sm_mem_dat_w;
-assign ddram0_sdr_adr   = snoop_adr[10:1];
-assign ddram0_sdr_bs    = snoop_bs;
+assign ddram0_sdr_adr   = sdr_sm_adr;
+assign ddram0_sdr_bs    = sdr_sm_bs;
 assign ddram0_sdr_we    = sdr_sm_dram0_we;
 assign ddram0_sdr_dat_w = sdr_sm_mem_dat_w;
 
@@ -659,8 +669,8 @@ assign ddram1_cpu_adr   = fill ? cpu_sm_adr : {cpu_adr_idx, cpu_adr_blk};
 assign ddram1_cpu_bs    = cpu_sm_bs;
 assign ddram1_cpu_we    = cpu_sm_dram1_we;
 assign ddram1_cpu_dat_w = cpu_sm_mem_dat_w;
-assign ddram1_sdr_adr   = snoop_adr[10:1];
-assign ddram1_sdr_bs    = snoop_bs;
+assign ddram1_sdr_adr   = sdr_sm_adr;
+assign ddram1_sdr_bs    = sdr_sm_bs;
 assign ddram1_sdr_we    = sdr_sm_dram1_we;
 assign ddram1_sdr_dat_w = sdr_sm_mem_dat_w;
 
