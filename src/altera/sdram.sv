@@ -84,12 +84,12 @@ module sdram #(
   input wire        we,    // chipset requests write
 
   // cpu interface
-  input  wire [15:0] p2_din,    // data input from cpu
+  input  wire [31:0] p2_din,    // CPU write, first word in [31:16]
   output reg  [15:0] p2_dout,   // data output to cpu
   output reg  [47:0] p2_dout48, // upper 48 bits of a 64 bit aligned cpu read
 
   input  wire [22:0] p2_addr,  // 23 bit word address
-  input  wire  [1:0] p2_ds,    // upper/lower data strobe
+  input  wire  [3:0] p2_ds,    // active-low byte strobes, same order as ds
   input  wire        p2_cs,    // cpu requests read/wrie
   input  wire        p2_we,    // cpu requests write
   output wire        p2_ack    // cpu ack
@@ -298,7 +298,8 @@ localparam PORT_REFRESH = 2'd2;
 localparam PORT_IDLE    = 2'd3;
 
 reg [1:0] sdram_port;
-wire second_write = !WIDTH32 && sdram_port == PORT_1 && ram_we && ram_ds[1:0] != 2'b11;
+wire second_write = !WIDTH32 && (sdram_port == PORT_1 || sdram_port == PORT_2) &&
+                    ram_we && ram_ds[1:0] != 2'b11;
 
 always @(posedge clk, negedge reset_n) begin
   if (!reset_n)
@@ -354,9 +355,9 @@ always @(posedge clk) begin
 
         sd_ba <= p2_addr32[RAS_WIDTH+CAS_WIDTH+1:RAS_WIDTH+CAS_WIDTH];
 
-        ram_ds  <= {p2_ds, 2'b11};
+        ram_ds  <= p2_ds;
         ram_we  <= p2_we;
-        ram_din <= {2{p2_din}};
+        ram_din <= (WIDTH32 && p2_addr[0]) ? {2{p2_din[31:16]}} : p2_din;
 
         addr_0 <= p2_addr[0];
       end
@@ -503,12 +504,15 @@ generate
           case (sdram_port)
             PORT_1, PORT_2: if (ram_we) begin
               sd_dqm <= ram_ds[3:2];
-              if (sdram_port == PORT_2) p2_ack_i <= ~p2_ack_i;
+              if (sdram_port == PORT_2 && !second_write) p2_ack_i <= ~p2_ack_i;
             end
             default: ;
           endcase
         end
-        STATE_CAS_WAIT_0: if (second_write) sd_dqm <= ram_ds[1:0];
+        STATE_CAS_WAIT_0: if (second_write) begin
+          sd_dqm <= ram_ds[1:0];
+          if (sdram_port == PORT_2) p2_ack_i <= ~p2_ack_i;
+        end
         STATE_READ_0: begin
           case (sdram_port)
             PORT_1: ;

@@ -83,6 +83,7 @@ module cpu_wrapper
 `endif
 
 	output		  ramreq,
+	output		  ram_longword,
 	output [28:1]	  ramaddr,
 	output [15:0]	  ramdin,
 	input [15:0]	  ramdout,
@@ -103,7 +104,7 @@ module cpu_wrapper
 );
 
 reg         skip_fetch;
-wire cpu_req = cpustate != 2'b01 && !skip_fetch;
+wire        cpu_req = cpustate != 2'b01 && !skip_fetch;
 
 reg  [31:0] cpu_addr;
 reg  [15:0] cpu_dout;
@@ -371,6 +372,14 @@ wire        reset_out_p;
 wire        longword;
 reg [2:0]   cpu_ipl;
 reg         chipready;
+
+// TG68K presents the two words separately. Flag an aligned RAM pair.
+`ifdef ENABLE_TG68K
+assign ram_longword = ramreq && cpucfg[1] && !sel_dd && !sel_rtg &&
+                      longword && cpu_addr[1:0] == 2'b00 && !uds_in && !lds_in;
+`else
+assign ram_longword = 1'b0;
+`endif
 
 `ifdef CPU_SLOW14
 // Advance the TG68K at most every second clk cycle (14MHz effective on a

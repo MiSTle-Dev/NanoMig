@@ -937,11 +937,9 @@ wire		ram_refresh;
 
 wire fastram_sel;
 wire [23:1] fastram_addr;
-wire fastram_lds;
-wire fastram_uds;
+wire [3:0] fastram_be;
 wire [15:0] fastram_dout;
-wire [15:0] fastram_din;
-wire [1:0] fastram_be = {fastram_uds,fastram_lds};  
+wire [31:0] fastram_din;
 wire fastram_wr;
 wire fastram_ready;
    
@@ -1090,8 +1088,7 @@ nanomig nanomig
  
  .fastram_sel(fastram_sel),
  .fastram_addr(fastram_addr),
- .fastram_lds(fastram_lds),
- .fastram_uds(fastram_uds),
+ .fastram_be(fastram_be),
  .fastram_dout(fastram_dout),
 `ifdef ENABLE_CACHE
  .fastram_dout48(fastram_dout48),
@@ -1358,7 +1355,7 @@ sdram #(
 	.p2_dout       ( fastram_dout    ),
 	.p2_dout48     ( fastram_dout48  ), // wide read data for the cache line fills
 	.p2_addr       ( fastram_addr    ), // 22 bit word address
-	.p2_ds         ( fastram_be      ), // upper/lower data strobe
+	.p2_ds         ( fastram_be      ), // active-low byte strobes
 	.p2_cs         ( fastram_sel     ), // cpu/chipset requests read/wrie
 	.p2_we         ( fastram_wr      ),  // cpu/chipset requests write
 	.p2_ack        ( fastram_ready   )
