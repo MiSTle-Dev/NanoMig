@@ -785,6 +785,9 @@ if {$dev eq "nano20k"} {
     set_option_int -use_sspi_as_gpio 1
     set_option_int -use_jtag_as_gpio 0
     set_option_int -loading_rate 25.000
+    if {$board eq "tang_nano20k_aga"} {
+        set_option_int -place_option 1
+    }
 } elseif {$dev eq "tp25k"} {
     add_file_v tang/primer25k/amigaclks.v
     add_file_v top.sv
