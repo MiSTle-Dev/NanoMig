@@ -172,7 +172,11 @@ wire sel_nmi_vector;
 
 reg    ram_dtack = 1'b1;
 wire   ramsel    = cpu_req & ~sel_nmi_vector & (sel_zram | sel_chipram | sel_kickram | sel_slowram | sel_dd | sel_rtg);
-assign ramreq    = ramsel & ram_dtack;
+`ifdef ENABLE_FX68K
+assign ramreq    = ramsel & ram_dtack & ~(uds_in & lds_in);
+`else
+assign ramreq    = ramsel;
+`endif
 assign ramshared = sel_dd;
 
 // NMI
@@ -337,10 +341,7 @@ always @* begin
 `endif
 end
 
-// ramready pulses at ph1, but
-// fx68k latches DTACKn at ph2;
-// so we need to keep DTACKn value
-// until it can be ready by fx68k
+// Hold DTACK until FX68K releases both strobes to avoid a second RAM request.
 always @(posedge clk) begin
 	if (~reset | ~reset_out)
 		ram_dtack <= 1'b1;
@@ -349,9 +350,9 @@ always @(posedge clk) begin
 		if( !cpucfg[1] ) begin
 `endif
 `ifdef ENABLE_FX68K
-			if (ph2)
-				ram_dtack <= ramsel;
-			if (ramready)
+			if (uds_in && lds_in)
+				ram_dtack <= 1'b1;
+			else if (ramready)
 				ram_dtack <= 1'b0;
 `endif
 `ifdef CPU_SWITCHABLE

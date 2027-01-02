@@ -1316,6 +1316,9 @@ sdram #(
 `ifdef SDRAM_SYNC_DELAY
 	.SYNC_DELAY(`SDRAM_SYNC_DELAY),
 `endif
+`ifdef SDRAM_ACK_DELAY
+	.ACK_DELAY(`SDRAM_ACK_DELAY),
+`endif
     .CHIP48_BURST(CHIP48_BURST)   // the wide 64 bit fetch AGA or cache needs
 ) sdram (
 	.sd_data    ( IO_sdram_dq   ), // 32 bit bidirectional data bus
