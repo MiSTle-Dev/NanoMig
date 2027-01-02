@@ -271,7 +271,7 @@ reg  [15:0] ram_first;
 // re-registered: cache_cs drops in the same cycle (see cache_cs below), which
 // makes the cache clear its ack, so this stays a single cycle pulse but
 // arrives one clock earlier - on every single cpu memory access.
-reg  ram_write_ready;   // write accepted into the write buffer
+wire ram_write_ready;   // write accepted into the write buffer
 wire ram_ready = cache_ack | ram_write_ready;
 `else
 // cpu_ph1 is just before clk7_en, so this is
@@ -491,11 +491,14 @@ wire        fastram_done = (fastram_ready != fastram_ready_d);
 wire        port_idle = !fastram_sel_r && (fill_state == 2'd0);
 wire [1:0]  fill_word = fill_idx + fill_cnt;
 
+assign ram_write_ready = cache_wb_en && ram_sel &&
+                         (cpu_state == 2'd3) &&
+                         (ram_long_write || port_idle);
+
 always @(posedge clk_sys) begin
   fastram_ready_d <= fastram_ready;
 
   cache_fill_ack  <= 1'b0;
-  ram_write_ready <= 1'b0;
 
   if(!cpu_rst) begin
     fill_state    <= 2'd0;
@@ -535,18 +538,13 @@ always @(posedge clk_sys) begin
       default: fill_state <= 2'd0;
     endcase
 
-    // CPU_SM_WB holds wb_en until ram_write_ready drops cache_cs.
-    // That same gap prevents accepting the same word twice.
-    if(cache_wb_en && cache_cs && cpu_state == 2'd3 && (ram_long_write || port_idle)) begin
-      ram_write_ready <= 1'b1;
-      // The first word can be accepted while a previous write drains.
-      if (!ram_long_write) begin
-        fastram_addr_r <= write_addr[CACHE_ADDR_WIDTH-1:1];
-        fastram_din_r  <= write_data;
-        fastram_be_r   <= write_be;
-        fastram_wr_r   <= 1'b1;
-        fastram_sel_r  <= 1'b1;
-      end
+    // Capture the write on the same edge that advances the CPU.
+    if (ram_write_ready && !ram_long_write) begin
+      fastram_addr_r <= write_addr[CACHE_ADDR_WIDTH-1:1];
+      fastram_din_r  <= write_data;
+      fastram_be_r   <= write_be;
+      fastram_wr_r   <= 1'b1;
+      fastram_sel_r  <= 1'b1;
     end
   end
 end
