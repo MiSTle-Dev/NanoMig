@@ -341,7 +341,7 @@ always @(posedge clk) begin
 
         addr_0  <= addr[0];
 
-      end else if (p2_cs) begin
+      end else begin
         sd_addr_cas[RAS_WIDTH-1:0] <= {RAS_WIDTH{1'b0}};
         sd_addr_cas[CAS_WIDTH-1:0] <= p2_addr32[CAS_WIDTH-1:0];
         sd_addr_cas[10] <= 1'b1;  // precharge
