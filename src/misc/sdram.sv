@@ -425,8 +425,13 @@ end
 
 generate
   if (WIDTH32) begin
-    // For aligned fills, start the one-clock ACK pipeline in READ_0 so ACK and data arrive together
-    wire early_fill = (SYNC_DELAY == 4) && (ACK_DELAY == 1) && !addr_0 && !sd_addr_cas[0];
+    reg [15:0] ram_dout_lo_r;
+
+    always @(posedge clk)
+      ram_dout_lo_r <= ram_dout_lo;
+
+    // READ_2 uses the previous beat for even word addresses.
+    wire [15:0] burst_last = addr_0 ? ram_dout_hi : ram_dout_lo_r;
 
     always @(posedge clk) begin
       sd_dqm <= 0;
@@ -445,7 +450,7 @@ generate
           case (sdram_port)
             PORT_1: dout48[47:32] <= ram_dout_lo;
             PORT_2: begin
-              if (!ram_we && (!CHIP48_BURST || early_fill)) p2_ack_i <= ~p2_ack_i;
+              if (!ram_we && !CHIP48_BURST) p2_ack_i <= ~p2_ack_i;
               p2_dout48[47:32] <= ram_dout_lo;
             end
             default: ;
@@ -457,31 +462,23 @@ generate
               if (addr_0)
                 dout48[47:16] <= {ram_dout_hi, ram_dout_lo};
               else
-                dout48[31: 0] <= {ram_dout_hi, ram_dout_lo};
+                dout48[31:16] <= ram_dout_hi;
             end
             PORT_2: begin
               if (addr_0)
                 p2_dout48[47:16] <= {ram_dout_hi, ram_dout_lo};
               else
-                p2_dout48[31: 0] <= {ram_dout_hi, ram_dout_lo};
+                p2_dout48[31:16] <= ram_dout_hi;
             end
             default: ;
           endcase
         end
         STATE_READ_2: begin
           case (sdram_port)
-            PORT_1: begin
-              if (addr_0)
-                dout48[15:0] <= {ram_dout_hi};
-              else
-                /* no-op */;
-            end
+            PORT_1: dout48[15:0] <= burst_last;
             PORT_2: begin
-              if (!ram_we && CHIP48_BURST && !early_fill) p2_ack_i <= ~p2_ack_i;
-              if (addr_0)
-                p2_dout48[15:0] <= {ram_dout_hi};
-              else
-                /* no-op */;
+              if (!ram_we && CHIP48_BURST) p2_ack_i <= ~p2_ack_i;
+              p2_dout48[15:0] <= burst_last;
             end
             default: ;
           endcase

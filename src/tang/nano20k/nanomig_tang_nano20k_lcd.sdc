@@ -18,7 +18,7 @@ set_clock_latency -source -late 6.1 [get_clocks {sdram_clk}]
 
 // Capture read data on the second clk85 edge after the SDRAM launches it.
 set_multicycle_path -from [get_ports {IO_sdram_dq[*]}] -to [get_clocks {clk85}] 2
-set_input_delay -clock sdram_clk -max 6.0 [get_ports {IO_sdram_dq[*]}]
+set_input_delay -clock sdram_clk -max 5.5 [get_ports {IO_sdram_dq[*]}]
 set_input_delay -clock sdram_clk -min 3.0 [get_ports {IO_sdram_dq[*]}]
 
 // Write data is registered in STATE_RAS, two clocks before CMD_WRITE.
@@ -36,23 +36,10 @@ set_max_delay -from [get_clocks {clk85}] -to [get_ports {mspi_cs}] 6.4
 // CLKOUTD3 rises on falling CLKOUTP, aligned with rising CLKOUT.
 create_generated_clock -name clk28 -source [get_pins {amigaclks/sysclk_inst/CLKOUT}] -master_clock clk85 -divide_by 3 [get_pins {amigaclks/sysclk_inst/CLKOUTD3}]
 
-// Keep the existing defaults for flash, reset and other crossings.
-set_multicycle_path -from [get_clocks {clk28}] -to [get_clocks {clk85}] 4
-set_multicycle_path -from [get_clocks {clk28}] -to [get_clocks {clk85}] -hold 3
-set_multicycle_path -from [get_clocks {clk85}] -to [get_clocks {clk28}] -start 2
-set_multicycle_path -from [get_clocks {clk85}] -to [get_clocks {clk28}] -hold -start 1
-
 // SYNC_DELAY=3 gives requests and write data three clk85 cycles to STATE_RAS.
+// Keep sync, read data and ACK on the default single-cycle paths.
 set_multicycle_path -from [get_clocks {clk28}] -to [get_regs {sdram/sd_* sdram/sdram_port* sdram/addr_* sdram/ram_* sdram/refreshcnt*}] 3
 set_multicycle_path -from [get_clocks {clk28}] -to [get_regs {sdram/sd_* sdram/sdram_port* sdram/addr_* sdram/ram_* sdram/refreshcnt*}] -hold 2
-
-// The first sync stage must sample clk7_en on the next clk85 edge.
-set_multicycle_path -from [get_clocks {clk28}] -to [get_regs {sdram/sync_d_0*}] 1
-set_multicycle_path -from [get_clocks {clk28}] -to [get_regs {sdram/sync_d_0*}] -hold 0
-
-// The CPU bridge samples the first chipset word one clk85 cycle after READ_0.
-set_multicycle_path -from [get_clocks {clk85}] -to [get_regs {*CPU1/ldata_in_*}] -start 1
-set_multicycle_path -from [get_clocks {clk85}] -to [get_regs {*CPU1/ldata_in_*}] -hold -start 0
 
 set_false_path -from [get_cells {sysctrl/system_chipset*}]
 set_false_path -from [get_cells {sysctrl/system_video*}]

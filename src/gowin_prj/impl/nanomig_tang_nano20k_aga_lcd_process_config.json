@@ -5,6 +5,7 @@
     "SSPI": true,
     "JTAG": false,
     "DOWNLOAD_SPEED": "250/10",
+    "Place_Option": "1",
     "Synthesize_tool": "GowinSyn",
     "Verilog_Standard": "Vlg_Std_Sysv2017",
     "TopModule": "top",

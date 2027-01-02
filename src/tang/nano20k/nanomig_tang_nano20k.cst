@@ -74,13 +74,13 @@ IO_PORT "spi_irqn" PULL_MODE=NONE DRIVE=8 IO_TYPE=LVCMOS33;
 
 // digital video
 IO_LOC "tmds_clk_p" 33,34;
-IO_PORT "tmds_clk_p" PULL_MODE=NONE DRIVE=8;
+IO_PORT "tmds_clk_p" PULL_MODE=NONE DRIVE=4;
 IO_LOC "tmds_d_p[0]" 35,36;
-IO_PORT "tmds_d_p[0]" PULL_MODE=NONE DRIVE=8;
+IO_PORT "tmds_d_p[0]" PULL_MODE=NONE DRIVE=4;
 IO_LOC "tmds_d_p[1]" 37,38;
-IO_PORT "tmds_d_p[1]" PULL_MODE=NONE DRIVE=8;
+IO_PORT "tmds_d_p[1]" PULL_MODE=NONE DRIVE=4;
 IO_LOC "tmds_d_p[2]" 39,40;
-IO_PORT "tmds_d_p[2]" PULL_MODE=NONE DRIVE=8;
+IO_PORT "tmds_d_p[2]" PULL_MODE=NONE DRIVE=4;
 
 // generic IO pins used for DB9 port 1 (mouse & joystick)
 IO_LOC "joya[0]" 27;
