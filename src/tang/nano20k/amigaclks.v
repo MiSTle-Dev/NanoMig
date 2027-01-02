@@ -54,7 +54,7 @@ defparam sysclk_inst.DYN_FBDIV_SEL = "false";
 defparam sysclk_inst.FBDIV_SEL = 18;
 defparam sysclk_inst.DYN_ODIV_SEL = "false";
 defparam sysclk_inst.ODIV_SEL = 8;
-defparam sysclk_inst.PSDA_SEL = "1100";
+defparam sysclk_inst.PSDA_SEL = "1000"; // SDRAM and flash at 180 degrees
 defparam sysclk_inst.DYN_DA_EN = "false";
 defparam sysclk_inst.DUTYDA_SEL = "1000";
 defparam sysclk_inst.CLKOUT_FT_DIR = 1'b1;
@@ -67,7 +67,8 @@ defparam sysclk_inst.CLKOUTP_BYPASS = "false";
 defparam sysclk_inst.CLKOUTD_BYPASS = "false";
 defparam sysclk_inst.DYN_SDIV_SEL = 12;
 defparam sysclk_inst.CLKOUTD_SRC = "CLKOUT";
-defparam sysclk_inst.CLKOUTD3_SRC = "CLKOUT";
+// CLKOUTD3 rises on the falling edge of CLKOUTP, aligned with rising CLKOUT.
+defparam sysclk_inst.CLKOUTD3_SRC = "CLKOUTP";
 defparam sysclk_inst.DEVICE = "GW2AR-18C";
 
 

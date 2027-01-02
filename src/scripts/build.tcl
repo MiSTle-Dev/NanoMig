@@ -285,6 +285,7 @@ if {$dev eq "nano20k"} {
     lappend defines "SDRAM_DATA_WIDTH 32"
     lappend defines "SDRAM_RAS_WIDTH 11"
     lappend defines "SDRAM_CAS_WIDTH 8"
+    lappend defines "SDRAM_SYNC_DELAY 3"
     # the GW2AR-LV18 has only 8MB SDRAM which leaves only 5.5MB FASRAM
     lappend defines "ENABLE_FASTMEM_5_5MB"
     
@@ -526,9 +527,7 @@ if {$dev eq "nano20k"} {
     lappend defines "RESET_N"
     lappend defines "USER_N"
 
-    # sdram config for MiSTer RAM module. Unlike all other
-    # boards, this one needs to run the sdram clock shifted
-    # by 180 degrees (270 deg for all other boards) 
+    # SDRAM clock shifted by 180 degrees for the MiSTer RAM module
     lappend defines "SDRAM_DATA_WIDTH 16"
     lappend defines "SDRAM_RAS_WIDTH 13"
     lappend defines "SDRAM_CAS_WIDTH 9"
@@ -601,10 +600,7 @@ if {$dev eq "nano20k"} {
     lappend defines "SDRAM_CAS_WIDTH 9"
     lappend defines "SDRAM_SYNC_DELAY 2"
 
-    # For unknown reason and like the mega138k the conmsole138k
-    # delivers the flash data one cycle later than all other boards. Also the
-    # uncommon shifted sdram clock is unsuited for
-    # flash. It's thus driven from an unshifted clock.
+    # Console 60K uses the unshifted flash clock and samples one cycle later.
     lappend defines "FLASH_READ_DELAY 1"
     lappend defines "FLASH_CLOCK_NO_SHIFT"
 

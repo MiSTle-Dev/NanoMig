@@ -31,7 +31,7 @@ wire pll_lock;
 pll_142m pll_hdmi (
     .clkout0(clk_tmds),
     .clkout1(clk_85m),
-    .clkout2(clk_sdram),   // 270deg phase shifted
+    .clkout2(clk_sdram),   // 180 degrees after clk_85m
     .mdclk(clk_in),
     .lock(locked),
     .clkin(clk_in)

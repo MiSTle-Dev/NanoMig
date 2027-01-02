@@ -1315,11 +1315,6 @@ sdram #(
     .CAS_WIDTH(`SDRAM_CAS_WIDTH),
 `ifdef SDRAM_SYNC_DELAY
 	.SYNC_DELAY(`SDRAM_SYNC_DELAY),
-`else		
-`ifndef ENABLE_FX68K
-	// TODO: investigate why fx68k would not run with this set 
-	.SYNC_DELAY(4),               // increased delay to relax timing and make the core fit
-`endif
 `endif
     .CHIP48_BURST(CHIP48_BURST)   // the wide 64 bit fetch AGA or cache needs
 ) sdram (

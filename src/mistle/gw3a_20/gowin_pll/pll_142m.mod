@@ -54,8 +54,8 @@
 -clkout2_dt_dir 1
 -clkout2_dt_step 0
 -dyn_pe2_sel false
--clkout2_pe_coarse 7
--clkout2_pe_fine 4
+-clkout2_pe_coarse 5
+-clkout2_pe_fine 0
 -de2_en false
 -en_clkout3 false
 -en_clkout4 false
