@@ -151,6 +151,7 @@ module minimig
 	//m68k pins
 	input [23:1]  cpu_address, // m68k address bus
 	output [15:0] cpu_data, // m68k data bus
+	output [15:0] cpu_data2,
 	input [15:0]  cpudata_in, // m68k data in
 	output [2:0]  _cpu_ipl, // m68k interrupt request
 	input	      _cpu_as, // m68k address strobe
@@ -713,8 +714,10 @@ minimig_m68k_bridge CPU1
 	.address_out(cpu_address_out),
 	.cpudatain(cpudata_in),
 	.data(cpu_data),
+	.data2(cpu_data2),
 	.data_out(cpu_data_out),
-	.data_in(cpu_data_in)
+	.data_in(cpu_data_in),
+	.data_in2(chip48[47:32])
 );
 
 //instantiate RAM banks mapper

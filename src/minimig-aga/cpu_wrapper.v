@@ -60,6 +60,7 @@ module cpu_wrapper
 
 	output reg [23:1] chip_addr,
 	input [15:0]	  chip_dout,
+	input [15:0]      chip_dout2,
 	output reg [15:0] chip_din,
 	output reg [15:0] chip_din2,
 	output reg	  chip_as,
@@ -675,6 +676,7 @@ always @(posedge clk, negedge reset) begin
 	reg waitm;
 	reg ready;
 	reg chip_long_pending;
+	reg chip_long_read;
 
 	if(~reset) begin
 		stage <= 0;
@@ -687,6 +689,7 @@ always @(posedge clk, negedge reset) begin
 		chip_din2 <= 0;
 		c_long <= 0;
 		chip_long_pending <= 0;
+		chip_long_read <= 0;
 		chipready <= 0;
 		ready <= 0;
 	end else begin
@@ -734,6 +737,12 @@ always @(posedge clk, negedge reset) begin
 `ifdef ENABLE_TG68K
 					chip_long_pending <= aga && cpucfg[1] && sel_chip && !wr &&
 					                     longword && cpu_addr[1:0] == 2'b00;
+`ifdef ENABLE_AGA
+`ifndef ENABLE_INT_ROM
+					chip_long_read <= aga && cpucfg[1] && wr && !sel_nmi_vector &&
+					                  (sel_chip || sel_kick) && longword && cpu_addr[1:0] == 2'b00;
+`endif
+`endif
 `endif
 					stage <= 1;
 				end
@@ -747,7 +756,14 @@ always @(posedge clk, negedge reset) begin
 					stage <= 2;
 				end
 				2: if (~waitm) stage <= 3;
-				3: ready <= 1;
+				3: begin
+					ready <= 1;
+					if (chip_long_read) begin
+						chipdout_i <= chip_dout2;
+						chipready <= 1;
+						chip_long_read <= 0;
+					end
+				end
 			endcase
 		end
 	end

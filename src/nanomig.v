@@ -212,6 +212,7 @@ wire        chip_uds2;
 wire        chip_lds2;
 wire        chip_rw;
 wire [15:0] chip_dout;
+wire [15:0] chip_dout2;
 wire [15:0] chip_din;
 wire [23:1] chip_addr;
 
@@ -323,6 +324,7 @@ cpu_wrapper cpu_wrapper
 
 	.chip_addr    (chip_addr       ),
 	.chip_dout    (chip_dout       ),
+	.chip_dout2   (chip_dout2      ),
 	.chip_din     (chip_din        ),
 	.chip_din2    (ram_data2       ),
 	.chip_as      (chip_as         ),
@@ -1530,6 +1532,7 @@ minimig minimig
 	//m68k pins
 	.cpu_address  (chip_addr        ), // M68K address bus
 	.cpu_data     (chip_dout        ), // M68K data bus
+	.cpu_data2    (chip_dout2       ),
 	.cpudata_in   (chip_din         ), // M68K data in
 	._cpu_ipl     (chip_ipl         ), // M68K interrupt request
 	._cpu_as      (chip_as          ), // M68K address strobe
